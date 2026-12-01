@@ -6,16 +6,21 @@
     checksum: "{{ cephadm_key_checksum }}"
     mode: "0644"
 
+# Own the whole file: apt_repository only adds lines, so a stale suite (the old
+# hand-written tentacle/bookworm line) would keep failing apt update.
 - name: Configure Ceph apt repository
-  ansible.builtin.apt_repository:
-    repo: "deb [signed-by={{ cephadm_keyring_path }}] {{ cephadm_repo_url }} {{ cephadm_repo_codename }} main"
-    filename: ceph
-    state: present
+  ansible.builtin.copy:
+    content: "deb [signed-by={{ cephadm_keyring_path }}] {{ cephadm_repo_url }} {{ cephadm_repo_codename }} main\n"
+    dest: /etc/apt/sources.list.d/ceph.list
+    owner: root
+    group: root
+    mode: "0644"
+  register: ceph_bootstrap_repo
 
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true
-    cache_valid_time: 300
+    cache_valid_time: "{{ 0 if ceph_bootstrap_repo is changed else 300 }}"
   register: ceph_bootstrap_apt_cache_update
   retries: 3
   delay: 5

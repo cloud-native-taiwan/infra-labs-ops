@@ -76,7 +76,7 @@
        └──────────────┬───────────────┘
                       │
                       ▼
-              Ceph cluster (Tentacle 20.2.0)
+              Ceph cluster (Umbrella 21.2.0)
               bootstrap: openstack01
               mgr:      openstack01, 02
               OSD:      01, 02, 04, 05, 06
@@ -103,7 +103,7 @@
 |---|---|
 | OpenStack | 2025.2，Debian source install |
 | Neutron 後端 | OVN，distributed FIP |
-| Ceph | Tentacle 20.2.0，cephadm 部署（Debian 13 主機跑 bookworm apt suite） |
+| Ceph | Umbrella 21.2.0，cephadm 部署（cephadm 來自 upstream umbrella/trixie apt suite） |
 | Kernel | 6.12.74（openstack01/02/04/06），6.19.6（openstack05，配合 Battlemage） |
 | NIC | Mellanox ConnectX 25 GbE，mlnx-en DKMS driver |
 | Docker registry | registry.cloudnative.tw |

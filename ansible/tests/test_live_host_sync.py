@@ -185,20 +185,23 @@ class LiveHostSyncTests(unittest.TestCase):
         self.assertIn("Pause After Networking Restart", tasks)
         self.assertIn("15 second pause", readme)
 
-    def test_ceph_bootstrap_documents_bookworm_on_trixie_choice(self):
+    def test_ceph_bootstrap_uses_native_umbrella_trixie_suite(self):
         defaults = load_yaml(ANSIBLE_DIR / "roles/ceph-bootstrap/defaults/main.yml")
         tasks = load_yaml(ANSIBLE_DIR / "roles/ceph-bootstrap/tasks/main.yml")
         readme = (REPO_ROOT / "README.en.md").read_text()
 
-        self.assertEqual(defaults["cephadm_release"], "tentacle")
-        self.assertEqual(defaults["cephadm_version"], "20.2.0")
-        self.assertEqual(defaults["cephadm_repo_codename"], "bookworm")
-        repo_line = tasks[1]["ansible.builtin.apt_repository"]["repo"]
-        self.assertIn("{{ cephadm_repo_codename }}", repo_line)
-        self.assertIn("{{ cephadm_repo_url }}", repo_line)
-        self.assertIn("bookworm", readme)
+        self.assertEqual(defaults["cephadm_release"], "umbrella")
+        self.assertEqual(defaults["cephadm_version"], "21.2.0")
+        self.assertEqual(defaults["cephadm_repo_codename"], "trixie")
+        # The role owns the whole ceph.list so stale suites cannot linger.
+        repo_task = tasks[1]["ansible.builtin.copy"]
+        self.assertEqual(repo_task["dest"], "/etc/apt/sources.list.d/ceph.list")
+        self.assertIn("{{ cephadm_repo_codename }}", repo_task["content"])
+        self.assertIn("{{ cephadm_repo_url }}", repo_task["content"])
+        self.assertIn("signed-by={{ cephadm_keyring_path }}", repo_task["content"])
+        self.assertIn("umbrella", readme)
         self.assertIn("trixie", readme)
-        self.assertIn("20.2.0", readme)
+        self.assertIn("21.2.0", readme)
 
     def test_bond_template_renders_expected_values(self):
         env = Environment(

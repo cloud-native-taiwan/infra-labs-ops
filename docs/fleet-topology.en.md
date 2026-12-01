@@ -75,7 +75,7 @@
        +--------------+---------------+
                       |
                       v
-              Ceph cluster (Tentacle 20.2.0)
+              Ceph cluster (Umbrella 21.2.0)
               bootstrap: openstack01
               mgr:      openstack01, 02
               OSD:      01, 02, 04, 05, 06
@@ -102,7 +102,7 @@ Each OpenStack node has one bond plus several VLAN sub-interfaces (referenced in
 |---|---|
 | OpenStack | 2025.2, Debian source install |
 | Neutron backend | OVN with distributed FIP |
-| Ceph | Tentacle 20.2.0, cephadm-deployed (Debian 13 hosts run the bookworm apt suite) |
+| Ceph | Umbrella 21.2.0, cephadm-deployed (cephadm from the upstream umbrella/trixie apt suite) |
 | Kernel | 6.12.74 (openstack01/02/04/06), 6.19.6 (openstack05, for Battlemage) |
 | NIC | Mellanox ConnectX 25 GbE, mlnx-en DKMS driver |
 | Docker registry | registry.cloudnative.tw |

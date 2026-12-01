@@ -115,13 +115,13 @@ Important groups:
 
 ## Cephadm Packaging Note
 
-[`ansible/roles/ceph-bootstrap`](ansible/roles/ceph-bootstrap) currently uses Ceph's upstream `bookworm` apt repository on Debian 13 `trixie` hosts:
+[`ansible/roles/ceph-bootstrap`](ansible/roles/ceph-bootstrap) installs `cephadm` from Ceph's upstream apt repository, using the native `trixie` suite on Debian 13 hosts:
 
-- repo release: `tentacle`
-- package suite: `bookworm`
-- target package version: `20.2.0`
+- repo release: `umbrella`
+- package suite: `trixie`
+- target package version: `21.2.0` (matches the cluster's Umbrella release)
 
-This is intentional. Upstream Ceph's Debian repository currently does not publish a `trixie` suite, but the `bookworm` cephadm package path is the operator-verified path used here to bootstrap and manage Tentacle clusters on Debian 13. Revisit this once Ceph publishes a native `trixie` suite.
+The role writes `/etc/apt/sources.list.d/ceph.list` as a whole file, so a stale suite line cannot linger. The release key is pinned by checksum; Ceph re-issued it in 2026 (same fingerprint) because Debian 13's apt rejects the old SHA-1 binding signatures.
 
 ## Validation
 

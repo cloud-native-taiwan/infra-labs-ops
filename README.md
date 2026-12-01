@@ -115,13 +115,13 @@ ansible/private/
 
 ## Cephadm 套件說明
 
-[`ansible/roles/ceph-bootstrap`](ansible/roles/ceph-bootstrap) 目前在 Debian 13 `trixie` 主機上使用 Ceph upstream 的 `bookworm` apt repository：
+[`ansible/roles/ceph-bootstrap`](ansible/roles/ceph-bootstrap) 從 Ceph upstream apt repository 安裝 `cephadm`，在 Debian 13 主機上使用原生的 `trixie` suite：
 
-- repo release：`tentacle`
-- package suite：`bookworm`
-- 目標套件版本：`20.2.0`
+- repo release：`umbrella`
+- package suite：`trixie`
+- 目標套件版本：`21.2.0`（與 cluster 的 Umbrella 版本一致）
 
-這是刻意的設計。Ceph upstream 的 Debian repository 目前尚未發布 `trixie` suite，但 `bookworm` 的 cephadm package 是經過驗證的路徑，用於在 Debian 13 上 bootstrap 與管理 Tentacle cluster。待 Ceph 發布原生 `trixie` suite 後再行調整。
+此 role 會以整個檔案的方式寫入 `/etc/apt/sources.list.d/ceph.list`，避免殘留過時的 suite。Release key 以 checksum 固定；Ceph 於 2026 年重新發布此 key（fingerprint 不變），因為 Debian 13 的 apt 拒絕舊的 SHA-1 binding signature。
 
 ## 驗證
 
