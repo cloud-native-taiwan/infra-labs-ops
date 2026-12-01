@@ -52,7 +52,7 @@ This directory is the entry point for the Infra Labs Ansible configuration. All 
 | [`network`](roles/network) | bond, VLAN, resolver. A pending bond0 change rolls one host at a time: `health-gate` before the restart, then a wait until Galera/RabbitMQ/Ceph/OVN reconverge before the next host. Hosts with no change skip the gate. Refuses to restart from a play batch of more than one host. `-e network_health_gate_enabled=false` only for hosts not yet running OpenStack/Ceph | `tasks/main.yml` |
 | [`mail`](roles/mail) | exim4 relay, `passwd.client` | `tasks/main.yml` |
 | [`kvm`](roles/kvm) | KVM nested virtualization | `tasks/main.yml` |
-| [`grub`](roles/grub) | GRUB kernel command line (incl. PCI passthrough) | `tasks/main.yml` |
+| [`grub`](roles/grub) | GRUB kernel command line (incl. PCI passthrough; on AMD hosts `amd_pstate=active`, effective after reboot; the base role's `cpu-governor` unit then sets `powersave` / EPP `balance_performance`) | `tasks/main.yml` |
 | [`swap`](roles/swap) | swapfile management | `tasks/main.yml` |
 | [`bbr`](roles/bbr) | BBR congestion control | `tasks/main.yml` |
 | [`tuning`](roles/tuning) | NVMe scheduler, THP, NIC ring buffer | [README](roles/tuning/README.md) / [en](roles/tuning/README.en.md) |

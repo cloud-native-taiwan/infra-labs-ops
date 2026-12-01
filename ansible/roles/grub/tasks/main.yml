@@ -20,6 +20,19 @@
     - grub_iommu_enable | default(false)
     - grub_iommu_vendor_flag | default('') | trim | length > 0
 
+# Without the explicit mode, amd_pstate refuses to load on server platforms
+# and acpi-cpufreq stays in charge. Active mode then defaults servers to the
+# performance policy (EPP 0); the base role's cpu-governor unit switches it to
+# powersave + EPP balance_performance. A host can opt out by listing its own
+# amd_pstate= mode (e.g. passive, disable) in grub_cmdline_linux.
+- name: Enable amd_pstate on AMD hosts
+  ansible.builtin.set_fact:
+    grub_cmdline_linux: "{{ grub_cmdline_linux + ['amd_pstate=active'] }}"
+  when:
+    - manage_grub | default(true)
+    - "'AuthenticAMD' in ansible_facts['processor']"
+    - grub_cmdline_linux | select('match', 'amd_pstate=') | list | length == 0
+
 - name: Build initramfs module list
   ansible.builtin.set_fact:
     grub_initramfs_modules: >-

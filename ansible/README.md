@@ -52,7 +52,7 @@
 | [`network`](roles/network) | bond、VLAN、resolver。bond0 有待套用變更時逐台 rolling：重啟前跑 `health-gate`，重啟後等 Galera/RabbitMQ/Ceph/OVN 收斂才換下一台；沒有變更的主機跳過 gate。若 play batch 超過一台會拒絕重啟。僅對尚未運行 OpenStack/Ceph 的主機使用 `-e network_health_gate_enabled=false` | `tasks/main.yml` |
 | [`mail`](roles/mail) | exim4 relay、`passwd.client` | `tasks/main.yml` |
 | [`kvm`](roles/kvm) | KVM nested virtualization 設定 | `tasks/main.yml` |
-| [`grub`](roles/grub) | GRUB kernel command line 管理（含 PCI passthrough） | `tasks/main.yml` |
+| [`grub`](roles/grub) | GRUB kernel command line 管理（含 PCI passthrough；AMD 主機加上 `amd_pstate=active`，重開機後生效；base role 的 `cpu-governor` unit 會設定 `powersave` / EPP `balance_performance`） | `tasks/main.yml` |
 | [`swap`](roles/swap) | swapfile 管理 | `tasks/main.yml` |
 | [`bbr`](roles/bbr) | BBR congestion control | `tasks/main.yml` |
 | [`tuning`](roles/tuning) | NVMe scheduler、THP、NIC ring buffer | [README](roles/tuning/README.md) / [en](roles/tuning/README.en.md) |

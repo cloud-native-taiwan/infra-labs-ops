@@ -2,14 +2,29 @@
 # Re-applies the CPU frequency governor on every boot; a bare `cpupower
 # frequency-set` is runtime-only and reverts to the kernel default (often
 # powersave) after a reboot.
+# Under amd-pstate-epp (amd_pstate=active, set by the grub role) only
+# performance/powersave exist and server platforms boot in performance (EPP 0).
+# Any other cpu_governor (e.g. schedutil) maps to powersave + EPP
+# balance_performance there; EPP can only change after leaving performance.
+{% set epp_governor = cpu_governor if cpu_governor in ['performance', 'powersave'] else 'powersave' %}
 [Unit]
-Description=Set CPU frequency scaling governor to {{ cpu_governor }}
+Description=Set CPU frequency scaling governor
 After=multi-user.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/cpupower frequency-set -g {{ cpu_governor }}
+ExecStart=/bin/sh -ec '\
+  if [ "$$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver)" = amd-pstate-epp ]; then \
+    /usr/bin/cpupower frequency-set -g {{ epp_governor }}; \
+{% if epp_governor == 'powersave' %}
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do \
+      echo balance_performance > "$$p/energy_performance_preference"; \
+    done; \
+{% endif %}
+  else \
+    /usr/bin/cpupower frequency-set -g {{ cpu_governor }}; \
+  fi'
 
 [Install]
 WantedBy=multi-user.target
