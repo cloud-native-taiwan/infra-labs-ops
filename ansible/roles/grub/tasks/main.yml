@@ -124,6 +124,30 @@
     - manage_grub | default(true)
     - not (grub_vfio_enable | default(false))
 
+# Pre-binding idle passthrough GPUs to vfio-pci lets them sit in D3hot;
+# with no driver bound they stay in D0 at full power.
+- name: Bind passthrough devices to vfio-pci at boot
+  ansible.builtin.copy:
+    content: "options vfio-pci ids={{ grub_vfio_pci_ids | join(',') }}\n"
+    dest: /etc/modprobe.d/vfio-pci-ids.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - manage_grub | default(true)
+    - grub_vfio_enable | default(false)
+    - grub_vfio_pci_ids | default([]) | length > 0
+  notify: Update Initramfs
+
+- name: Remove vfio-pci device binding when not requested
+  ansible.builtin.file:
+    path: /etc/modprobe.d/vfio-pci-ids.conf
+    state: absent
+  when:
+    - manage_grub | default(true)
+    - not (grub_vfio_enable | default(false)) or grub_vfio_pci_ids | default([]) | length == 0
+  notify: Update Initramfs
+
 - name: Blacklist nouveau when requested
   ansible.builtin.copy:
     content: "blacklist nouveau\n"

@@ -6,6 +6,9 @@ network_manage: true
 manage_grub: true
 grub_vfio_enable: true
 grub_blacklist_nouveau: true
+# Tesla T10 (nova alias TeslaT10): bound to vfio-pci so idle cards drop to D3hot.
+grub_vfio_pci_ids:
+  - "10de:1e37"
 grub_iommu_enable: true
 grub_cmdline_linux:
   - zswap.enabled=1

@@ -6,6 +6,9 @@ network_manage: true
 manage_grub: true
 grub_vfio_enable: true
 grub_blacklist_nouveau: true
+# RTX A5000 (nova alias NVIDIA-A5000-24Q): bound to vfio-pci so the idle card drops to D3hot.
+grub_vfio_pci_ids:
+  - "10de:2231"
 grub_iommu_enable: true
 grub_cmdline_linux:
   - zswap.enabled=1

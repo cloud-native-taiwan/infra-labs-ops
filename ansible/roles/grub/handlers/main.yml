@@ -4,5 +4,7 @@
   changed_when: false
 
 - name: Update Initramfs
-  ansible.builtin.command: update-initramfs -u
+  # -k all: -u alone rebuilds only the newest kernel's image, so an older
+  # fallback kernel would boot without the vfio-pci/module changes.
+  ansible.builtin.command: update-initramfs -u -k all
   changed_when: false
