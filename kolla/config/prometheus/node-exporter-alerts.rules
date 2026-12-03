@@ -243,7 +243,8 @@ groups:
               VALUE = {{ $value }}
               LABELS = {{ $labels }}
       - alert: HostPhysicalComponentTooHot
-        expr: node_hwmon_temp_celsius > 88
+        # 90 not 88: ConnectX-4 Lx OCP NICs idle in the high 80s, well under their 105C max.
+        expr: node_hwmon_temp_celsius > 90
         for: 5m
         labels:
           severity: warning
