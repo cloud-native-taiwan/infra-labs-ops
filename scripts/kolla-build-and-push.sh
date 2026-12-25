@@ -26,11 +26,6 @@ BUILD_CONF="${REPO_ROOT}/kolla/kolla-build.conf"
 CEPH_IMAGES=(glance-api cinder-volume cinder-backup nova-compute nova-libvirt gnocchi-api manila-share)
 CEPH_MIN="20.2.4"
 
-if [[ ! -f "$BUILD_CONF" ]]; then
-  echo "ERROR: build config not found at ${BUILD_CONF}" >&2
-  exit 1
-fi
-
 # shellcheck disable=SC1090
 source "$VENV"
 

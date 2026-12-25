@@ -140,7 +140,7 @@ Type `GO`, `g`, `yes`, or `y` to continue at each prompt. Any other answer
 fails closed and stops the campaign.
 
 The first prompt appears before rebooting a host and displays hazards, VM
-count, target kernel, and Ceph OSDs. The second prompt appears after that host
+count, container count, target kernel, Ceph OSDs and Ceph health. The second prompt appears after that host
 has passed post-reboot verification.
 
 ## Recovery paths

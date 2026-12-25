@@ -31,9 +31,6 @@
 # Valid options are ['centos', 'debian', 'rhel', 'ubuntu']
 kolla_base_distro: "debian"
 
-# Valid options are [ binary, source ]
-kolla_install_type: "source"
-
 # Do not override this unless you know what you are doing.
 openstack_release: "2026.2"
 
@@ -409,7 +406,6 @@ opensearch_hard_retention_period_days: 7
 enable_prometheus: "yes"
 enable_proxysql: "yes"
 enable_valkey: "yes"
-enable_redis: "no"
 enable_skyline: "yes"
 #enable_tacker: "no"
 #enable_trove: "no"
@@ -790,8 +786,6 @@ prometheus_openstack_exporter_interval: 2m
 # Octavia - openstack loadbalancer Options
 ##########################################
 # Whether to run Kolla Ansible's automatic configuration for Octavia.
-# NOTE: if you upgrade from Ussuri, you must set `octavia_auto_configure` to `no`
-# and keep your other Octavia config like before.
 octavia_auto_configure: no
 
 # OVN provider only: we do not run amphorae, so the amphora driver and its
