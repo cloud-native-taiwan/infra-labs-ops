@@ -12,10 +12,13 @@
       - json
   register: _ceph_verify_config_dump
   changed_when: false
+  # Raw dump carries live secret values (e.g. rgw_keystone_admin_password).
+  no_log: true
 
 - name: Parse live Ceph config for verification
   ansible.builtin.set_fact:
     ceph_verify_live_config: "{{ _ceph_verify_config_dump.stdout | from_json }}"
+  no_log: true
 
 - name: Assert present Ceph config entries match
   ansible.builtin.assert:

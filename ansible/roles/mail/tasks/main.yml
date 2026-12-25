@@ -54,6 +54,8 @@
     owner: root
     group: "{{ mail_passwd_client_group }}"
     mode: "0640"
+  # --diff would print the SMTP password; unlike no_log, this keeps copy errors readable.
+  diff: false
   notify:
     - Update Exim Config
     - Restart Exim4
