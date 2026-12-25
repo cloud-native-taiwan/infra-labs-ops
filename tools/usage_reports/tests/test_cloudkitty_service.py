@@ -231,8 +231,7 @@ def test_get_summary_filters_by_tenant_id(make_config) -> None:
     }
     service, session = _build_service(make_config, per_resource_pages=[per_resource])
     service.get_summary(_period(), project_id="proj-1")
-    # Both queries must filter on tenant_id (NOT project_id). Assert the call
-    # count first so the loop cannot pass vacuously on zero calls.
+    # Both queries must filter on tenant_id (NOT project_id).
     summary_calls = _summary_calls(session)
     assert len(summary_calls) == 2
     for call in summary_calls:

@@ -5,8 +5,8 @@
 #   1. Enables the pyscripts rating module and bumps its priority above
 #      hashmap so that if anyone re-enables hashmap by mistake, pyscripts
 #      still runs first.
-#   2. Uploads tools/usage_reports/scripts/rate.py (or updates the existing
-#      stored script if a script with the same name already exists).
+#   2. Uploads tools/usage_reports/scripts/rate.py, deleting any stored
+#      script of the same name first.
 #   3. Disables the hashmap rating module and deletes any leftover hashmap
 #      services, fields, groups, and mappings so two rate cards do not
 #      coexist.
@@ -34,15 +34,11 @@ command -v openstack >/dev/null || { log "ERROR: openstack CLI is required"; exi
 command -v jq        >/dev/null || { log "ERROR: jq is required"; exit 1; }
 [[ -f "$RATE_PY" ]]              || { log "ERROR: rate.py not found at $RATE_PY"; exit 1; }
 
-# Fail loud if the rating plugin is missing rather than no-op'ing the way
-# the older setup_hashmap.sh did before its first OSC call.
 if ! openstack rating module list >/dev/null 2>&1; then
   log "ERROR: 'openstack rating' subcommands not available"
   log "       install python-cloudkittyclient into the active venv and retry"
   exit 1
 fi
-
-# --- 1. Activate pyscripts -------------------------------------------------
 
 log "enabling pyscripts module"
 openstack rating module enable pyscripts >/dev/null
@@ -50,7 +46,6 @@ openstack rating module enable pyscripts >/dev/null
 log "setting pyscripts priority=${PRIORITY}"
 openstack rating module set priority pyscripts "${PRIORITY}" >/dev/null
 
-# --- 2. (Re-)upload rate.py -----------------------------------------------
 # The CLI is `openstack rating pyscript` (singular, no `script` subword);
 # `create NAME DATA` accepts either a literal string or a file path.
 #
@@ -58,8 +53,8 @@ openstack rating module set priority pyscripts "${PRIORITY}" >/dev/null
 # has started running, cloudkitty rejects updates with HTTP 400 "You are
 # allowed to update only the attribute [end] as this rule is already
 # running". Delete is unconditional; create is a clean slate.
-# `-f json` sidesteps the canonical column-order gotcha that bit
-# setup_hashmap.sh's awk-on-`-f value` lookups.
+# `-f json`: `-f value` ignores `-c` order and emits canonical column order
+# (f657c1f).
 
 existing_id="$(openstack rating pyscript list -f json \
   | jq -r --arg n "$SCRIPT_NAME" '.[] | select(.Name == $n) | .["Script ID"]' \
@@ -72,8 +67,6 @@ fi
 
 log "creating pyscript ${SCRIPT_NAME}"
 openstack rating pyscript create "$SCRIPT_NAME" "$RATE_PY" >/dev/null
-
-# --- 3. Decommission hashmap ----------------------------------------------
 
 log "disabling hashmap module"
 openstack rating module disable hashmap >/dev/null || true

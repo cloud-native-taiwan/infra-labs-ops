@@ -15,9 +15,6 @@ import re
 
 # Match recognized secret shapes without scooping up every OpenStack UUID.
 # - Resend keys: `re_` prefix
-# - Generic API keys with `sk_`, `pk_`, `key_` prefixes
-# - Bearer tokens after the `Bearer ` keyword
-# - Anything following `Authorization:` / `password=` / `token=` / `api_key=`
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:re|sk|pk|rk|key)_[A-Za-z0-9_-]{12,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-.=]{12,}"),

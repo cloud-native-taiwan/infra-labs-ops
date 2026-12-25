@@ -237,9 +237,7 @@ def _data_is_fresh(
     # deleted project's scope, so its last_processed freezes below period_end
     # forever and would wedge the gate indefinitely. A deleted project has no
     # recipients to under-bill, so a lagging scope whose project is provably
-    # gone (404) is skipped. We only confirm existence for a *lagging* scope,
-    # and only skip on a definitive 404 -- a transient lookup error raises and
-    # is treated as "still live" so we block rather than risk under-billing.
+    # gone (404) is skipped.
     for scope_id, ts in scopes.items():
         if ts is not None and ts >= period.end_utc:
             continue
@@ -410,10 +408,6 @@ def _process_project(
         failed,
         enriched_project.total_cost,
     )
-    # Any recipient failure (send error or an unresolved lookup) on this project
-    # counts as a project failure so the cron run exits non-zero. Other
-    # recipients still receive their emails because we caught per-recipient
-    # exceptions above.
     return failed > 0 or bool(unresolved)
 
 

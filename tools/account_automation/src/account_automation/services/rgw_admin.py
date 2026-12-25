@@ -31,7 +31,6 @@ LOGGER = logging.getLogger(__name__)
 # A Keystone project ID: 32-char hex or hyphenated UUID.
 _PROJECT_ID = r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
-# Matches a bare project ID.
 _PROJECT_ID_RE = re.compile(rf"^(?:{_PROJECT_ID})$")
 
 # Matches UIDs created by implicit-tenant mode: <id>$<id> where both halves
@@ -59,8 +58,6 @@ class RgwBucket:
 
 
 class RgwAdminClient:
-    """Thin wrapper around the Ceph RadosGW admin REST API."""
-
     def __init__(self, admin_url: str, access_key: str, secret_key: str, region: str = "") -> None:
         self._base = admin_url.rstrip("/")
         parts = urlsplit(self._base)

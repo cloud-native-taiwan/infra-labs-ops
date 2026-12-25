@@ -1,20 +1,4 @@
-"""``period-reconcile`` CLI -- the supercronic-facing entry point.
-
-Usage (as wired into a crontab / entrypoint)::
-
-    period-reconcile \
-        --job usage-reports \
-        --watermark /var/lib/usage-reports/reconcile-watermark.json \
-        --lock /tmp/usage-reports-reconcile.lock \
-        --timezone Asia/Taipei \
-        --max-backfill 6 \
-        -- /usr/local/bin/usage-reports generate --month {period}
-
-Everything after ``--`` is the wrapped job's command template. The literal
-token ``{period}`` is substituted with each missed period's label (e.g.
-``2026-05``) before the command is run as a subprocess. The subprocess exit
-code flows straight into the 0/2/1 contract.
-"""
+"""``period-reconcile`` CLI -- the supercronic-facing entry point."""
 from __future__ import annotations
 
 import argparse

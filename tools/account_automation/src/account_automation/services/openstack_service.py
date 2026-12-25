@@ -284,9 +284,9 @@ class OpenStackServiceImpl:
         Deletion order respects resource dependencies:
         servers (wait) -> load balancers (wait) -> floating IPs -> routers
         (gateway cleared, interfaces removed) -> ports -> snapshots -> volumes
-        -> networks -> security groups -> images
+        -> networks -> security groups -> images -> object storage
 
-        Servers and load balancers use wait=True because their teardown is
+        Servers and load balancers use wait_for_delete() because their teardown is
         asynchronous in Nova/Octavia; without waiting the project delete
         immediately following may still see child resources and fail.
         """
@@ -425,8 +425,6 @@ class OpenStackServiceImpl:
 
             # Clear static routes before clearing gateway; the gateway removal
             # is rejected (400) if any route's nexthop is on the gateway network.
-            # Only send the call when routes actually exist to avoid a redundant
-            # API round-trip (and a new failure path) on clean routers.
             if getattr(router, "routes", None):
                 try:
                     LOGGER.info(
@@ -461,7 +459,6 @@ class OpenStackServiceImpl:
                     exc_info=True,
                 )
 
-            # Remove all internal interfaces
             try:
                 ports = list(self._conn.network.ports(
                     device_id=router.id,
@@ -713,7 +710,6 @@ class OpenStackServiceImpl:
                 )
 
     def _user_has_other_project_roles(self, user: Any, target_project: Any) -> bool:
-        """Check if a user has project-scoped roles outside the target project."""
         return any(
             (getattr(a, "scope", None) or {}).get("project", {}).get("id") != target_project.id
             for a in self._conn.identity.role_assignments(user_id=user.id)

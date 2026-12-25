@@ -47,10 +47,8 @@ from typing import Any
 # Hardcoded logger name: `__name__` is unreliable in code run via exec().
 LOG = logging.getLogger('cloudkitty.rate_pyscript')
 
-# ---------------------------------------------------------------------------
 # Rate constants (mirror docs/runbooks/cloudkitty-rate-card.md).
 # Showback, not billing. Anchored at ~65% of budget cloud tier (DO/Vultr).
-# ---------------------------------------------------------------------------
 MULTIPLIER = Decimal('1.0')
 VCPU_RATE_HOUR = Decimal('0.006')
 RAM_RATE_GB_HOUR = Decimal('0.002')
@@ -65,12 +63,7 @@ PERIOD_SECONDS = 600
 PERIODS_PER_HOUR = Decimal(3600) / Decimal(PERIOD_SECONDS)
 PERIODS_PER_MONTH = Decimal(730 * 3600) / Decimal(PERIOD_SECONDS)
 
-# ---------------------------------------------------------------------------
-# Persistent cache. cloudkitty pyscripts exec()s this file with a fresh
-# globals dict every invocation, so module-level state in this file would
-# be lost between frames. sys is shared across all exec() calls in the
-# same processor worker, so we stash state there.
-# ---------------------------------------------------------------------------
+# Stashed on sys, shared by all exec() calls in one processor worker (see docstring).
 _CACHE_KEY = '_cloudkitty_rate_state'
 CACHE_TTL = 600  # seconds; one collection period
 # A cache miss forces a refresh only if the last one is older than this. A VM
@@ -97,9 +90,7 @@ def _state() -> dict:
     st.setdefault('deleted_lookup_failed_at', 0.0)
     return st
 
-# ---------------------------------------------------------------------------
-# Nova
-# ---------------------------------------------------------------------------
+
 def _nova_client(microversion: str = '2.1') -> Any:
     """Nova client for `microversion`, reused for CACHE_TTL to avoid a
     Keystone token request per lookup. Rebuilt after that, so a re-uploaded
@@ -125,9 +116,8 @@ def _build_nova_client(microversion: str) -> Any:
     # access raises NoSuchOptError. load_from_conf_options registers them
     # on demand from auth_type=password in the conf file.
     #
-    # A 30s session-level timeout caps any hung Keystone or Nova call; the
-    # retry loop in _refresh_cache then accepts ~3 such failures (~7s of
-    # backoff sleep on top of timeouts) before giving up.
+    # A 30s session-level timeout caps any hung Keystone or Nova call;
+    # _with_retries bounds the attempts.
     from oslo_config import cfg
     from keystoneauth1 import loading as ksa_loading
     from keystoneauth1 import session as ksa_session
@@ -327,9 +317,6 @@ def _ensure_cache_fresh() -> None:
         _refresh_cache()
 
 
-# ---------------------------------------------------------------------------
-# Pricing
-# ---------------------------------------------------------------------------
 def _instance_per_period(info):
     """Per-period cost for one active instance of the cached flavor."""
     compute_per_hour = (
@@ -349,9 +336,6 @@ def _storage_per_period(qty_gib):
     return STORAGE_RATE_GB_MONTH * qty_gib * MULTIPLIER / PERIODS_PER_MONTH
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 # cloudkitty's pyscripts module calls `data.as_dict(mutable=True)` and exec()s
 # this script with `data` bound to that dict, then rebuilds the DataFrame from
 # the mutated dict afterwards (cloudkitty/rating/pyscripts/__init__.py:114).
@@ -374,9 +358,7 @@ def _process(payload):
                 if qty == 0:
                     # Inactive instance: MAP-mutated qty=0 means status was
                     # not ACTIVE during the period (shelved, error, etc.).
-                    # Price is 0 regardless of flavor; skip the Nova lookup
-                    # entirely. Avoids spammy "no flavor info" warnings for
-                    # shelved/deleted VMs that aren't in nova.servers.list.
+                    # Skip the Nova lookup, which would log false warnings.
                     rating['price'] = Decimal(0)
                     continue
                 uuid = item.get('groupby', {}).get('uuid')
@@ -386,9 +368,6 @@ def _process(payload):
                 if info is None:
                     info = _resolve_missing(uuid)
                 if info is None:
-                    # Active VM with no flavor info IS worth warning about
-                    # -- means we're not pricing real compute usage. The
-                    # usage report also counts these (active hours, $0).
                     LOG.warning('rate.py: UNPRICED active instance %s: no '
                                 'flavor info from Nova (live or deleted); '
                                 'leaving price=0', uuid)

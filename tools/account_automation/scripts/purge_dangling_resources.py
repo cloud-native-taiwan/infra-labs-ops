@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Purge OpenStack resources orphaned from deleted Keystone projects.
 
-Enumerates every resource type across all tenants and deletes any whose
-project_id no longer exists in Keystone.  Meant as a one-shot admin
-remediation tool -- use ``account-automation delete`` for normal lifecycle.
+Enumerates servers, load balancers, floating IPs, routers, ports, snapshots,
+volumes, networks, security groups and images (plus RGW buckets and users, see
+below) across all tenants and deletes any whose project_id no longer exists in
+Keystone.  Other resource types, ``default`` security groups and system-owned
+ports are not reported.  Meant as a one-shot admin remediation tool -- use
+``account-automation delete`` for normal lifecycle.
 
 Requires the ``account-automation`` package to be installed (``uv sync`` or
 ``pip install -e .`` from the ``tools/account_automation`` directory), plus
@@ -15,7 +18,7 @@ a cloud-admin user).  Configure via ``clouds.yaml`` and pass ``--cloud``.
 
 Ceph RadosGW buckets are purged when ``--rgw-admin-url`` and
 ``--rgw-admin-access-key`` are supplied together with the admin secret.  The
-secret is never accepted on the command line (it would be visible in ``ps``):
+secret is never accepted on the command line (``ps`` and shell history leak it):
 supply it via the ``RGW_ADMIN_SECRET`` environment variable, or point
 ``--secret-file`` at a file containing it.  ``--rgw-admin-url`` must be HTTPS
 (loopback exempt); the client fails closed rather than signing admin
@@ -74,10 +77,6 @@ _PURGE_ORDER = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Collection
-# ---------------------------------------------------------------------------
-
 def _get_valid_project_ids(conn: Connection) -> frozenset[str]:
     return frozenset(p.id for p in conn.identity.projects())
 
@@ -97,8 +96,6 @@ def _collect_dangling(
     _scan(conn, result, _add, valid_projects)
 
     if rgw is not None:
-        # Discovers all orphaned implicit-tenant UIDs automatically via the RGW
-        # admin API; no per-project hint needed.
         _scan_rgw(rgw, valid_projects, result)
 
     return {pid: dict(rtypes) for pid, rtypes in result.items()}
@@ -207,10 +204,6 @@ def _scan_rgw(
             result[project_id]["object_containers"].append(bucket)
 
 
-# ---------------------------------------------------------------------------
-# Deletion
-# ---------------------------------------------------------------------------
-
 def _safe_delete(label: str, item: Any, delete_fn: Any, dry_run: bool) -> None:
     item_name = getattr(item, "name", None) or item.id
     if dry_run:
@@ -232,8 +225,6 @@ def _purge_routers(conn: Connection, routers: list[Any], dry_run: bool) -> None:
 
         # Clear static routes before clearing gateway; the gateway removal
         # is rejected (400) if any route's nexthop is on the gateway network.
-        # Only send the call when routes actually exist to avoid a redundant
-        # API round-trip (and a new failure path) on clean routers.
         if getattr(router, "routes", None):
             try:
                 LOGGER.info("Clearing static routes on router %s", router_name)
@@ -248,7 +239,6 @@ def _purge_routers(conn: Connection, routers: list[Any], dry_run: bool) -> None:
         except Exception:
             LOGGER.warning("Failed to clear gateway on router %s", router_name, exc_info=True)
 
-        # Remove all internal interfaces.
         try:
             ifaces = list(conn.network.ports(
                 device_id=router.id,
@@ -368,18 +358,10 @@ def _purge_project(
             )
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
 def _resolve_rgw_secret(
     args: argparse.Namespace, parser: argparse.ArgumentParser,
 ) -> str:
-    """Read the RGW admin secret from --secret-file or RGW_ADMIN_SECRET.
-
-    Never from argv: a secret passed on the command line is visible to any
-    local user via ``ps`` and lingers in shell history.
-    """
+    """Read the RGW admin secret from --secret-file or RGW_ADMIN_SECRET."""
     if args.secret_file:
         try:
             return Path(args.secret_file).read_text(encoding="utf-8").strip()

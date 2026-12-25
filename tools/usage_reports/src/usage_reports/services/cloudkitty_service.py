@@ -76,8 +76,9 @@ class CloudKittyServiceImpl:
     def _resolve_base_url(self) -> str:
         if self._config.cloudkitty_endpoint_override:
             return self._config.cloudkitty_endpoint_override.rstrip("/")
-        # Honour the cloud's configured interface preference rather than
-        # forcing 'public'. Some clouds publish rating only on 'internal'.
+        # keystoneauth defaults to the 'public' interface here, whatever the
+        # cloud config says; a cloud with rating only on 'internal' needs the
+        # endpoint override.
         endpoint = self._conn.session.get_endpoint(service_type="rating")
         if not endpoint:
             raise RuntimeError(
@@ -137,8 +138,8 @@ class CloudKittyServiceImpl:
             params["project_id"] = project_id
 
         # /v2/scope is paginated (CloudKitty defaults to 100 rows) and returns
-        # no `total`. Reading one page let a lagging scope on a later page go
-        # unseen, so the gate passed early and that project was under-billed.
+        # no `total`. A missed page can hide a lagging scope, so the gate would
+        # pass early and under-bill that project.
         results: list[dict[str, Any]] = []
         # Bounded: a server that ignored `offset` would return full pages
         # forever and hang the run while it holds the reconcile lock.
@@ -150,7 +151,6 @@ class CloudKittyServiceImpl:
             if len(page) < SCOPE_PAGE_SIZE:
                 break
         else:
-            # ValueError: permanent under STANDARD_RETRY, so this fails fast.
             raise ValueError(
                 f"/v2/scope returned over {SCOPE_MAX_PAGES} full pages; "
                 "is the server ignoring offset?"
@@ -188,7 +188,6 @@ class CloudKittyServiceImpl:
         columns = body.get("columns", [])
         results = body.get("results", [])
         rows = [dict(zip(columns, row, strict=False)) for row in results]
-        # `total` may be absent; get_summary's loop handles None.
         return rows, body.get("total")
 
     @STANDARD_RETRY
@@ -224,12 +223,7 @@ class CloudKittyServiceImpl:
 
 
 def _slower_scope_ts(a: datetime | None, b: datetime | None) -> datetime | None:
-    """Fold two sharded state rows for one scope into the slower timestamp.
-
-    A null means a shard has never processed the scope, so it dominates: the
-    scope is not ready until every shard reports a concrete time. Otherwise the
-    earlier (minimum) timestamp wins so the gate waits for the slowest shard.
-    """
+    """Fold two sharded state rows for one scope into the slower timestamp."""
     if a is None or b is None:
         return None
     return min(a, b)
@@ -262,19 +256,7 @@ def _group_into_projects(
     per_resource_rows: Iterable[dict[str, Any]],
     aggregate_rows: Iterable[dict[str, Any]],
 ) -> tuple[ProjectUsage, ...]:
-    """Merge per-resource and project-aggregate summary rows into ProjectUsage.
-
-    Every row carries `tenant_id`, `type`, `qty`, `rate`, `begin`, `end` keys
-    (the columns CloudKitty returned). Per-resource rows additionally carry a
-    `uuid` (the instance resource id); aggregate rows do not. `tenant_id` is the
-    project id -- see the collector config note on this module's groupby keys.
-
-    `per_resource_rows` (groupby tenant_id/type/uuid) yields one line item per
-    resource for the kinds in PER_RESOURCE_KINDS. `aggregate_rows` (groupby
-    tenant_id/type) yields one project-level line item per remaining kind --
-    storage chiefly, whose metric has no `uuid` to itemise on. Aggregate rows
-    for per-resource kinds are skipped to avoid double counting their cost.
-    """
+    """Merge per-resource and project-aggregate summary rows into ProjectUsage."""
     buckets: dict[str, list[ResourceCost]] = {}
     _accumulate(
         buckets,
@@ -359,8 +341,7 @@ def _qty_to_hours(kind: ResourceKind, qty: float) -> float:
     dividing by 6 yields hours.
 
     For storage, qty is a sum of GiB-period samples; dividing by 6
-    yields GiB-hours, which the email template labels separately
-    (see templates/report.html). The conversion factor 6 is the number
+    yields GiB-hours. The conversion factor 6 is the number
     of 600 s periods per hour and MUST match `period = 600` in
     cloudkitty.conf — if the operator changes the period there, update
     this divisor too.

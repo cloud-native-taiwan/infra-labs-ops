@@ -40,8 +40,6 @@ _LABEL_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 @dataclass(frozen=True)
 class Watermark:
-    """Immutable snapshot of a job's reconcile progress."""
-
     job: str
     last_success_label: str | None
     updated_at: datetime | None

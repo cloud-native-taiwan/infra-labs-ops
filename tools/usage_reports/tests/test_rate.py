@@ -48,17 +48,12 @@ def _info(vcpus: int, ram_mb: int, gpu_alias: str | None = None, gpu_count: int 
     }
 
 
-# --------------------------------------------------------------------------
 # Rate constants (must mirror docs/runbooks/cloudkitty-rate-card.md)
-# --------------------------------------------------------------------------
 def test_period_constants(rate: types.ModuleType) -> None:
     assert rate.PERIODS_PER_HOUR == Decimal(6)
     assert rate.PERIODS_PER_MONTH == Decimal(4380)  # 730 h/month * 6 periods/h
 
 
-# --------------------------------------------------------------------------
-# GPU alias parsing
-# --------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("spec", "expected"),
     [
@@ -75,9 +70,6 @@ def test_extract_gpu(rate: types.ModuleType, spec: str | None, expected: tuple) 
     assert rate._extract_gpu(extra_specs) == expected
 
 
-# --------------------------------------------------------------------------
-# Instance pricing
-# --------------------------------------------------------------------------
 def test_instance_per_period_compute_only(rate: types.ModuleType) -> None:
     # (0.006 * 2 vCPU + 0.002 * 4 GiB) / 6 periods per hour.
     price = rate._instance_per_period(_info(vcpus=2, ram_mb=4096))
@@ -103,9 +95,6 @@ def test_instance_per_period_ignores_unpriced_gpu(rate: types.ModuleType) -> Non
     assert unpriced == compute_only
 
 
-# --------------------------------------------------------------------------
-# Storage pricing
-# --------------------------------------------------------------------------
 def test_storage_per_period_scales_with_size(rate: types.ModuleType) -> None:
     # 0.04 $/GiB-month * 100 GiB / 4380 periods-per-month.
     price = rate._storage_per_period(Decimal(100))
@@ -116,9 +105,6 @@ def test_storage_per_period_zero_usage(rate: types.ModuleType) -> None:
     assert rate._storage_per_period(Decimal(0)) == Decimal(0)
 
 
-# --------------------------------------------------------------------------
-# _process entrypoint: rate lookup + edge cases
-# --------------------------------------------------------------------------
 def _frame(uuid: str, qty: int = 6) -> dict:
     """An instance usage item as CloudKitty hands it over: price pre-seeded 0."""
     return {
@@ -190,9 +176,6 @@ def test_process_ignores_unknown_usage_type(rate: types.ModuleType) -> None:
     assert "price" not in item["rating"]
 
 
-# --------------------------------------------------------------------------
-# Nova lookups: deleted VMs, cache merge, pagination, unpriceable instances
-# --------------------------------------------------------------------------
 class _FakeFlavor:
     def __init__(self, fid: str, name: str, vcpus: int, ram: int) -> None:
         self.id = fid

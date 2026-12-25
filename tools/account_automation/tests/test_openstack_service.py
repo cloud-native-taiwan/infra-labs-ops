@@ -246,7 +246,6 @@ class TestPurgeProjectResources:
 
         service._purge_project_resources("proj-1", "alice")
 
-        # Volumes should still be deleted even though servers listing failed
         mock_conn.block_storage.delete_volume.assert_called_once_with(
             "v1", force=True,
         )
@@ -491,7 +490,6 @@ class TestPreviewDeleteUserHasOtherRoles:
 
 
 def _enable_rgw(service: OpenStackServiceImpl) -> MagicMock:
-    """Attach a mock RgwAdminClient to service and return it."""
     mock_rgw = MagicMock()
     service._rgw = mock_rgw
     return mock_rgw

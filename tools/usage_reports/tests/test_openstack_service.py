@@ -47,7 +47,7 @@ def test_user_id_from_assignment_missing() -> None:
 
 
 def test_list_project_members_skips_users_without_email(make_config, caplog) -> None:
-    """AE2: project with 3 members where one has no email returns 2, and the
+    """Project with 3 members where one has no email returns 2, and the
     skip is logged (a member with no email is legitimate, not a failure, but
     must be visible in run logs rather than silently dropped)."""
     service, conn = _make_service(make_config)
@@ -69,7 +69,6 @@ def test_list_project_members_skips_users_without_email(make_config, caplog) -> 
     assert len(membership.members) == 2
     assert {m.user_name for m in membership.members} == {"alice", "carol"}
     assert membership.unresolved_user_ids == ()
-    # The emailless member is surfaced (WARNING) with its id, not dropped silently.
     assert any("u-2" in r.message and "no email" in r.message for r in caplog.records)
 
 

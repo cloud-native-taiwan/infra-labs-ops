@@ -23,9 +23,7 @@ def test_uuid_is_not_redacted() -> None:
     uuid_str = "12345678-1234-1234-1234-123456789abc"
     # `project_id=` is not in the redacted-keys list, so the UUID is preserved
     assert uuid_str in _redact_string(f"project_id={uuid_str}")
-    # A bare UUID is preserved
     assert uuid_str in _redact_string(f"Processing {uuid_str}")
-    # A 32-hex string (no dashes) is preserved
     assert "abcdef0123456789abcdef0123456789" in _redact_string(
         "uuid=abcdef0123456789abcdef0123456789"
     )

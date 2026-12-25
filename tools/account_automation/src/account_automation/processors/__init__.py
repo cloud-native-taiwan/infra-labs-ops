@@ -1,2 +1,0 @@
-"""Processor layer package."""
-

@@ -71,8 +71,7 @@ def _services(
     scope_last_processed: dict[str, datetime | None] | None = None,
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
     cloudkitty = MagicMock()
-    # Honor the server-side tenant filter the orchestrator now passes so scoped
-    # (--only-project) runs are exercised through the real filtered path.
+    # Mimics CloudKitty's server-side project filter (--only-project runs).
     cloudkitty.get_summary.side_effect = lambda period, project_id=None: tuple(
         p for p in projects if project_id is None or p.project_id == project_id
     )
@@ -89,9 +88,7 @@ def _services(
     openstack.list_project_members.return_value = ProjectMembership(members=members)
     openstack.build_resource_index.return_value = ResourceIndex(servers={})
     # The freshness gate confirms a lagging scope's project still exists.
-    # Default to treating every scope's project as live so existing cases are
-    # unaffected; orphan tests pass an explicit live set omitting the deleted
-    # project, and project_exists returns False for anything outside it.
+    # Default: every scope's project is live; orphan tests pass a smaller set.
     if live_project_ids is None:
         live_project_ids = tuple(scope_map.keys())
     live_set = set(live_project_ids)
@@ -377,7 +374,6 @@ def test_run_skips_project_with_zero_cost(make_config, tmp_path: Path) -> None:
         email=email,
     )
     assert rc == 0
-    # Only the priced project is emailed; the $0 one is skipped.
     assert email.send_cost_report.call_count == 1
     sent_report = email.send_cost_report.call_args.args[0]
     assert sent_report.project.project_id == "proj-2"
@@ -481,7 +477,8 @@ def test_run_persists_manifest_after_each_send(make_config, tmp_path: Path) -> N
         openstack=openstack,
         email=email,
     )
-    # Alice's manifest key is persisted before Bob's send is attempted.
+    # Read after run() returns: shows Bob's failure did not lose Alice's key,
+    # not that the key was on disk before Bob's send.
     final = json.loads(manifest_path.read_text())
     assert "2026-05/proj-1/alice@example.com" in final
 
@@ -516,8 +513,6 @@ def test_run_email_failure_for_one_user_does_not_block_others(
         openstack=openstack,
         email=email,
     )
-    # Any per-recipient failure escalates to a project-level failure so
-    # cron exits non-zero. Both recipients are still attempted.
     assert rc == 1
     assert email.send_cost_report.call_count == 2
 
@@ -619,7 +614,6 @@ def test_run_manifest_persist_failure_does_not_block_other_members(
     )
 
     assert rc == 1
-    # Both members were emailed even though the first persist failed.
     assert email.send_cost_report.call_count == 2
     assert calls["n"] == 2
 
@@ -933,5 +927,4 @@ def test_run_enrich_failure_uses_original_resource(
     )
     assert rc == 0
     sent_report = email.send_cost_report.call_args.args[0]
-    # Original resource passed through
     assert sent_report.project.resources[0].resource_id == "r-1"

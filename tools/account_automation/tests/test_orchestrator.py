@@ -67,7 +67,6 @@ def test_run_skips_and_reports_invalid_actionable_row(make_row, make_config, moc
 
     outcome = run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
 
-    # The invalid row never reaches a processor; the valid row still runs.
     processor.assert_called_once()
     assert processor.call_args.args[0] is good_row
     assert outcome.results == (good_result,)
@@ -201,7 +200,6 @@ def test_run_continues_when_write_fails(make_row, make_config, mocker) -> None:
     assert outcome.results[0].success is False
     assert "Sheet write failed" in outcome.results[0].message
     assert outcome.results[1] == ok_result
-    # The good row still wrote despite the earlier failure.
     assert repo.writes == [ok_result.update]
 
 

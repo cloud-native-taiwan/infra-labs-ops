@@ -409,8 +409,7 @@ def test_handle_backfill_tags_defaults_to_dry_run(
     mocker.patch("account_automation.main.configure_logging")
     repo = mocker.patch("account_automation.main.GoogleSheetsRepository", autospec=True)
     sheet_row = make_row()
-    # Unparseable rows were never passed to backfill; tagging gates deletion,
-    # so they still must not be.
+    # Unparseable rows must not reach backfill: tagging gates deletion.
     repo.return_value.read_all_rows.return_value = (sheet_row, _INVALID)
     connect = mocker.patch("account_automation.main.connect_openstack")
     backfill = mocker.patch(

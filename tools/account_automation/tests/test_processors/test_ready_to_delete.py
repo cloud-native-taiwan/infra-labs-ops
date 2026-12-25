@@ -121,8 +121,6 @@ def test_process_ready_to_delete_refuses_when_preview_too_fresh(
 def test_process_ready_to_delete_refuses_one_day_below_min_age(
     make_row, make_config
 ) -> None:
-    # One day below the floor must still be refused: pins the boundary to the
-    # constant so a wrong value (e.g. an off-by-one 3) would fail this test.
     preview_sent = TODAY - timedelta(days=ready_to_delete.MIN_PREVIEW_AGE_DAYS - 1)
     row = make_row(status=Status.READY_TO_DELETE, delete_preview_sent_at=preview_sent)
     config = make_config()
@@ -159,7 +157,6 @@ def test_process_ready_to_delete_refuses_future_dated_preview(
 def test_process_ready_to_delete_proceeds_when_preview_exactly_min_age(
     make_row, make_config
 ) -> None:
-    # Exactly MIN_PREVIEW_AGE_DAYS old: the gate allows deletion.
     preview_sent = TODAY - timedelta(days=ready_to_delete.MIN_PREVIEW_AGE_DAYS)
     row = make_row(status=Status.READY_TO_DELETE, delete_preview_sent_at=preview_sent)
     config = make_config()

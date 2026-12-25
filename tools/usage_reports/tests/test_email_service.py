@@ -135,7 +135,6 @@ def test_render_escapes_html_in_user_data(make_config) -> None:
     # Jinja2 autoescape converts < and > to entities; tags must not appear raw
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
-    # project_name also escaped
     assert "&lt;lab&gt;alpha" in html
 
 

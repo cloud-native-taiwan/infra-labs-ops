@@ -1,13 +1,4 @@
-"""Keystone / Nova lookups for report enrichment.
-
-Wraps openstacksdk so the orchestrator can:
-  - List a project's member users and their emails (R12, R13)
-  - Resolve a project_id to its human-readable name
-  - Build a once-per-run cross-project index of servers
-    (``build_resource_index``) so enrichment is a dict lookup, not an N+1 of
-    per-resource GETs
-  - Resolve resource UUIDs from CloudKitty into names / specs / status
-"""
+"""Keystone / Nova lookups for report enrichment."""
 from __future__ import annotations
 
 import logging
@@ -55,9 +46,7 @@ class OpenStackServiceImpl:
     # openstacksdk ships no usable stubs for its service proxies: `identity`
     # is typed as a `v2 | v3` Proxy union (and we only ever talk to v3), while
     # the compute proxy methods are untyped. Expose them as Any at this single
-    # boundary so mypy --strict stays clean without scattering per-call ignores;
-    # attribute access on the SDK results already goes through getattr, so no
-    # real type safety is lost.
+    # boundary so mypy --strict stays clean without scattering per-call ignores.
     @property
     def _identity(self) -> Any:
         return self._conn.identity
@@ -69,10 +58,8 @@ class OpenStackServiceImpl:
     @STANDARD_RETRY
     def list_project_members(self, project_id: str) -> ProjectMembership:
         # `effective=True` expands group-scoped role assignments into the
-        # underlying user IDs, which is required because this fleet
-        # assigns the `member` role to Keystone groups (per
-        # account_automation's pattern). Without it, users granted access
-        # via group membership would silently miss their cost reports.
+        # underlying user IDs. Without it, users granted access via Keystone
+        # group membership would silently miss their cost reports.
         try:
             assignments = list(
                 self._identity.role_assignments(
@@ -169,11 +156,6 @@ class OpenStackServiceImpl:
         """One bulk listing of every server, keyed by id -- a single API call
         versus one GET per rated instance. Threaded through the run loop so
         per-project enrichment is a dict lookup.
-
-        Only servers are indexed: storage is aggregated by CloudKitty into a
-        project-level line with no per-volume resource_id, so storage rows never
-        reach a per-resource lookup. A volume listing would need reintroducing
-        here if per-volume itemization ever lands.
         """
         servers = {
             str(server.id): server

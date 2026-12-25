@@ -1,7 +1,6 @@
 """Resend-backed email service for cost reports.
 
-Mirrors the account_automation pattern: Jinja2 templates with
-autoescape, dry_run guard, STANDARD_RETRY, admin CC for audit trail.
+Admins are CC'd for an audit trail.
 """
 from __future__ import annotations
 

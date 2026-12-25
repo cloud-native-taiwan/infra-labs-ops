@@ -38,8 +38,6 @@ EXIT_ERROR = 1
 
 @dataclass(frozen=True)
 class ReconcileOutcome:
-    """Result of a reconcile pass."""
-
     exit_code: int
     succeeded: tuple[str, ...]
     final_watermark: str | None
@@ -130,7 +128,6 @@ def reconcile(
             )
             break
 
-        # Any other non-zero code is an error.
         worst = EXIT_ERROR
         LOGGER.error(
             "job=%s period=%s failed (exit %s); stopping back-fill. "

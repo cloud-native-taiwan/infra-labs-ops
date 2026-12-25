@@ -24,11 +24,7 @@ class LockHeld(Exception):
 
 @contextmanager
 def reconcile_lock(path: str) -> Iterator[None]:
-    """Hold an exclusive, non-blocking advisory lock for the ``with`` body.
-
-    Raises ``LockHeld`` immediately if another process holds it, so the caller
-    can exit 0 (already being reconciled) rather than block or double-run.
-    """
+    """Hold an exclusive, non-blocking advisory lock for the ``with`` body."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     # O_NOFOLLOW refuses to open the lock path if it is a symlink, so a

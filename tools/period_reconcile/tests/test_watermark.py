@@ -106,9 +106,6 @@ def test_load_missing_label_key_raises(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("label", ["2026-5", "zzz", "2026-13", "2026-00", 5])
 def test_load_malformed_label_raises(tmp_path: Path, label: object) -> None:
-    """The reconcile loop compares labels lexicographically; a non-YYYY-MM
-    value (e.g. unpadded '2026-5') sorts wrongly and could silently skip
-    closed periods, so it must be a hard error."""
     path = tmp_path / "wm.json"
     path.write_text(
         json.dumps({"version": 1, "job": "j", "last_success_label": label}),

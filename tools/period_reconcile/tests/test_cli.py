@@ -47,7 +47,6 @@ def test_main_refuses_empty_command(tmp_path: Path) -> None:
 
 def test_main_runs_and_substitutes_period(tmp_path: Path) -> None:
     out = tmp_path / "out.txt"
-    # Use sh to capture the substituted period into a file.
     rc = cli.main(
         _args(tmp_path, "/bin/sh", "-c", f"echo {{period}} >> {out}"),
         _now=_NOW,

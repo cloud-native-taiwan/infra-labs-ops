@@ -28,7 +28,6 @@ def _handle_generate(args: argparse.Namespace) -> int:
     config = _load_handler_config(dry_run=args.dry_run)
     period = _resolve_period(args.month, config.report_timezone)
 
-    # Phase 3-U7 wires this in; the scaffold (U3) only resolves the period.
     LOGGER.info(
         "usage-reports generate month=%s begin_utc=%s end_utc=%s dry_run=%s",
         period.label,

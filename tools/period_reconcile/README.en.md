@@ -58,10 +58,6 @@ wall-clock time has passed its exclusive `end`. **Only closed periods are ever
 back-filled** -- an open (still-accruing) period has incomplete data and must
 not be reported.
 
-The model is deliberately factored so other cadences (weekly, daily) can be
-added without touching the back-fill loop: a cadence only supplies "the period
-containing instant T" and "the period after P".
-
 ### Back-fill loop and exit codes
 
 Follows the repo's 0/2/1 contract; the return value reflects the **worst**

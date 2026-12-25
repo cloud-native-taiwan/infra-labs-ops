@@ -1,9 +1,6 @@
 """Period math: closed-period identification and missed-period enumeration.
 
-Monthly is the only cadence implemented today, but the model is deliberately
-factored so other cadences (weekly, daily) can be added without touching the
-reconcile loop: a ``Period`` is just a labelled half-open interval, and the
-cadence supplies "the period containing instant T" plus "the period after P".
+Monthly is the only cadence.
 
 Periods are anchored on calendar boundaries in a configured timezone (the
 cluster runs Asia/Taipei) and a period is "closed" once wall-clock time has
@@ -58,10 +55,8 @@ def monthly_period_containing(instant: datetime, timezone: str) -> Period:
 
 
 def previous_monthly_period(period: Period, timezone: str) -> Period:
-    """Return the calendar month immediately before ``period``."""
     tz = ZoneInfo(timezone)
-    # period.start is the first instant of its month; step back one day to
-    # land in the prior month, then take that month's bounds.
+    # period.start is the first instant of its month, so one day back is the prior month.
     prior_local = (period.start.astimezone(tz) - timedelta(days=1))
     return _monthly_period(prior_local.year, prior_local.month, tz)
 
@@ -103,8 +98,6 @@ def enumerate_missed_periods(
         # up-to-date rather than enumerating a negative range.
         return ()
 
-    # Walk backwards from the newest closed period until we reach the
-    # watermark, collecting each period that is newer than it.
     collected: list[Period] = []
     cursor = newest_closed
     while cursor.label > last_success_label:
