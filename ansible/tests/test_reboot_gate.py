@@ -349,7 +349,3 @@ class CephGateTests(unittest.TestCase):
             ({"rc": 4, "stderr": ""}, True),
         ):
             self.assertIs(evaluate(listing["failed_when"], {"reboot_kolla_units_raw": raw}), failed, raw)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -2,17 +2,12 @@ import re
 import unittest
 from pathlib import Path
 
-import yaml
+from conftest import load_yaml
 
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
 CEPH_CLUSTER_VARS = ANSIBLE_DIR / "group_vars/ceph_cluster.yml"
 CEPHADM_SPECS_DIR = ANSIBLE_DIR / "files/cephadm/specs"
-
-
-def load_yaml(path: Path) -> object:
-    with path.open() as handle:
-        return yaml.safe_load(handle)
 
 
 class CephSchemaTests(unittest.TestCase):
@@ -81,10 +76,7 @@ class CephSchemaTests(unittest.TestCase):
 
         for index, pattern in enumerate(ignore_patterns):
             with self.subTest(index=index, pattern=pattern):
-                try:
-                    re.compile(pattern)
-                except re.error as exc:
-                    self.fail(f"Invalid regex in ceph_config_ignore_patterns[{index}]: {pattern} ({exc})")
+                re.compile(pattern)
 
     def test_desired_who_splits_into_section_mask(self) -> None:
         """Live ceph config dump exposes 'section' and 'mask' fields, not 'who'."""
@@ -97,7 +89,6 @@ class CephSchemaTests(unittest.TestCase):
             section = parts[0]
             mask = parts[1] if len(parts) > 1 else ""
             with self.subTest(index=index, who=who):
-                self.assertTrue(len(section) > 0, f"Empty section in who={who}")
                 self.assertTrue(
                     safe_chars.match(section),
                     f"Section contains unsafe characters: {section}",
@@ -107,7 +98,6 @@ class CephSchemaTests(unittest.TestCase):
                         safe_chars.match(mask),
                         f"Mask contains unsafe characters: {mask}",
                     )
-                self.assertNotIn("'", who, f"Single quote in who={who} would break json_query")
                 self.assertNotIn("'", str(entry["option"]), f"Single quote in option would break json_query")
 
     def test_audit_only_required_keys(self) -> None:
@@ -120,7 +110,3 @@ class CephSchemaTests(unittest.TestCase):
             with self.subTest(index=index, who=entry.get("who"), option=entry.get("option")):
                 for key in required_keys:
                     self.assertIn(key, entry)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -2,11 +2,7 @@
 extends: default
 
 ignore: |
-  ../.venv/
-  hosts
-  roles/bbr/
   collections/
-  ../kolla/
   private/
 
 rules:
@@ -21,7 +17,3 @@ rules:
   octal-values:
     forbid-explicit-octal: true
     forbid-implicit-octal: true
-  truthy:
-    allowed-values:
-      - "true"
-      - "false"

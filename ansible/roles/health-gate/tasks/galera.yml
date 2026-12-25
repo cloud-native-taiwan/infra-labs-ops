@@ -35,7 +35,7 @@
   register: _health_gate_galera_raw
   no_log: true
   # Exhausted retries must not fail here: this task is no_log, so the
-  # operator would see only "censored". The parse/report/assert below run
+  # operator would see only "censored". The parse/assert below run
   # on the last reading instead and fail closed with a readable message (a
   # node with no output parses as UNKNOWN).
   ignore_errors: true  # noqa: ignore-errors
@@ -102,15 +102,6 @@
   loop: "{{ _health_gate_galera_raw.results }}"
   loop_control:
     label: "{{ item.item }}"
-
-- name: Report Galera cluster state
-  ansible.builtin.debug:
-    msg: >-
-      Galera {{ item.node }}: state={{ item.state }},
-      cluster_status={{ item.status }}, size={{ item.size }}, ready={{ item.ready }}
-  loop: "{{ health_gate_galera_nodes }}"
-  loop_control:
-    label: "{{ item.node }}"
 
 - name: Assert every Galera node is Synced, Primary, ready and at full size
   ansible.builtin.assert:

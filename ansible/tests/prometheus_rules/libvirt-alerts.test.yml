@@ -1,5 +1,4 @@
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # These tests do NOT prove the exporter produces these series; that was
 # confirmed against the live exporter (see the rule file header).
 rule_files:

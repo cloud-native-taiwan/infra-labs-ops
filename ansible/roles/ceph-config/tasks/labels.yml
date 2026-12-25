@@ -46,7 +46,7 @@
       {%-   endif -%}
       {%- endfor -%}
       {{ ns.labels | unique | sort }}
-  loop: "{{ groups['ceph_cluster'] | default([]) }}"
+  loop: "{{ groups['ceph_cluster'] }}"
 
 - name: Initialize Ceph host label reconciliation list
   ansible.builtin.set_fact:
@@ -70,7 +70,7 @@
   vars:
     ceph_host_current_labels: "{{ ceph_current_host_labels.get(item, []) | sort }}"
     ceph_host_expected_labels: "{{ ceph_expected_host_labels.get(item, []) | sort }}"
-  loop: "{{ groups['ceph_cluster'] | default([]) }}"
+  loop: "{{ groups['ceph_cluster'] }}"
 
 - name: Report Ceph host label mismatches
   ansible.builtin.debug:
@@ -94,7 +94,7 @@
       - add
       - "{{ item.0.host }}"
       - "{{ item.1 }}"
-  loop: "{{ ceph_label_reconciliation | subelements('missing_labels', skip_missing=True) }}"
+  loop: "{{ ceph_label_reconciliation | subelements('missing_labels') }}"
   when: ceph_iac_apply | bool
 
 - name: Remove extra Ceph host labels
@@ -110,5 +110,5 @@
       - rm
       - "{{ item.0.host }}"
       - "{{ item.1 }}"
-  loop: "{{ ceph_label_reconciliation | subelements('extra_labels', skip_missing=True) }}"
+  loop: "{{ ceph_label_reconciliation | subelements('extra_labels') }}"
   when: ceph_iac_apply | bool

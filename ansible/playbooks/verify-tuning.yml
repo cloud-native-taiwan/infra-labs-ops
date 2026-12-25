@@ -64,34 +64,30 @@
         src: "/sys/block/{{ item.path | basename }}/queue/scheduler"
       loop: "{{ nvme_verify_devices.files }}"
       register: nvme_schedulers
-      when: nvme_verify_devices.files | length > 0
 
     - name: "NVMe: assert scheduler is none"
       ansible.builtin.assert:
         that: "'[none]' in (item.content | b64decode)"
         fail_msg: "{{ item.item.path | basename }} scheduler: {{ item.content | b64decode | trim }}"
         success_msg: "{{ item.item.path | basename }} scheduler: [none]"
-      loop: "{{ nvme_schedulers.results | default([]) }}"
+      loop: "{{ nvme_schedulers.results }}"
       loop_control:
-        label: "{{ item.item.path | basename | default('n/a') }}"
-      when: nvme_verify_devices.files | length > 0
+        label: "{{ item.item.path | basename }}"
 
     - name: "NVMe: read readahead"
       ansible.builtin.slurp:
         src: "/sys/block/{{ item.path | basename }}/queue/read_ahead_kb"
       loop: "{{ nvme_verify_devices.files }}"
       register: nvme_readaheads
-      when: nvme_verify_devices.files | length > 0
 
     - name: "NVMe: assert readahead is 0"
       ansible.builtin.assert:
         that: (item.content | b64decode | trim) == "0"
         fail_msg: "{{ item.item.path | basename }} read_ahead_kb: {{ item.content | b64decode | trim }}"
         success_msg: "{{ item.item.path | basename }} read_ahead_kb: 0"
-      loop: "{{ nvme_readaheads.results | default([]) }}"
+      loop: "{{ nvme_readaheads.results }}"
       loop_control:
-        label: "{{ item.item.path | basename | default('n/a') }}"
-      when: nvme_verify_devices.files | length > 0
+        label: "{{ item.item.path | basename }}"
 
     - name: "NVMe: check udev rule exists"
       ansible.builtin.stat:
@@ -218,21 +214,14 @@
         src: "{{ globals_path }}"
       register: globals_content
 
-    - name: "RabbitMQ config: stat global oslo.messaging override"
-      ansible.builtin.stat:
-        path: "{{ globals_path | dirname }}/config/global.conf"
-      register: rabbitmq_global_conf
-
     - name: "RabbitMQ config: read global oslo.messaging override"
       ansible.builtin.slurp:
         src: "{{ globals_path | dirname }}/config/global.conf"
       register: rabbitmq_global_conf_content
-      when: rabbitmq_global_conf.stat.exists
 
     - name: "RabbitMQ config: assert rendered service override disables transient quorum"
       ansible.builtin.assert:
         that:
-          - rabbitmq_global_conf.stat.exists
           - "'rabbit_transient_quorum_queue = false' in (rabbitmq_global_conf_content.content | b64decode)"
         fail_msg: "config/global.conf must override rabbit_transient_quorum_queue to false because every Kolla service template renders true directly"
         success_msg: "config/global.conf disables rabbit_transient_quorum_queue"
@@ -240,7 +229,6 @@
     - name: "RabbitMQ config: assert queue manager disabled (reply queue collisions)"
       ansible.builtin.assert:
         that:
-          - rabbitmq_global_conf.stat.exists
           - "'use_queue_manager = false' in (rabbitmq_global_conf_content.content | b64decode)"
         fail_msg: "config/global.conf must set use_queue_manager = false; shared reply queue names drop RPC replies (oslo.messaging bug #2110957)"
         success_msg: "config/global.conf disables use_queue_manager"
@@ -295,7 +283,7 @@
              | rejectattr('name', 'search', '_fanout')
              | rejectattr('type', 'equalto', 'quorum')
              | list }}
-      when: rmq_queues is not skipped and rmq_queues.rc == 0
+      when: rmq_queues is not skipped
 
     - name: "RabbitMQ live: report queue type distribution"
       ansible.builtin.debug:
@@ -326,7 +314,7 @@
     - name: "RabbitMQ live: report cluster members"
       ansible.builtin.debug:
         msg: "RabbitMQ cluster nodes: {{ (rmq_cluster.stdout | from_json).running_nodes | default([]) }}"
-      when: rmq_cluster is not skipped and rmq_cluster.rc == 0
+      when: rmq_cluster is not skipped
 
 - name: "Verify MariaDB backup timers"
   hosts: deploy_host

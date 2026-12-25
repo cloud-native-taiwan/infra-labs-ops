@@ -7,8 +7,6 @@ interface1: enp179s0f0np0
 interface2: enp179s0f1np1
 network_manage: true
 manage_grub: true
-grub_vfio_enable: false
-grub_blacklist_nouveau: false
 grub_iommu_enable: true
 grub_cmdline_linux:
   - zswap.enabled=1

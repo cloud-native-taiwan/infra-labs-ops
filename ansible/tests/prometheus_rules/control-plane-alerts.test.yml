@@ -1,7 +1,6 @@
 # promtool unit tests for kolla/config/prometheus/control-plane-alerts.rules.
 #
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # These tests validate rule LOGIC -- that each alert fires on its failure
 # condition and stays silent otherwise. They do NOT prove the underlying metric
 # is actually produced by the live exporters; confirm metric names against live

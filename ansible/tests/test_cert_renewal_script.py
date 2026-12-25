@@ -144,7 +144,3 @@ class CertRenewalScriptTests(unittest.TestCase):
         result = self._run(certbot=1)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self._calls(), ["certbot"])
-
-
-if __name__ == "__main__":
-    unittest.main()

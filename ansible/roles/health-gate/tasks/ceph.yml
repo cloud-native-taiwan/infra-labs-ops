@@ -44,10 +44,6 @@
     # the pre-reboot baseline: after the reboot no NEW code may remain.
     health_gate_ceph_checks: "{{ _health_gate_ceph_report.checks | default({}) | list | sort }}"
 
-- name: Report Ceph cluster health
-  ansible.builtin.debug:
-    msg: "Ceph health status: {{ health_gate_ceph_status }} checks={{ health_gate_ceph_checks }}"
-
 - name: Assert Ceph cluster health is acceptable
   vars:
     _health_gate_ceph_report: "{{ _health_gate_ceph_health.stdout | from_json }}"
@@ -60,7 +56,7 @@
       around. HEALTH_WARN requires health_gate_ceph_allow_warn=true (it is
       {{ health_gate_ceph_allow_warn }}), and even then these checks always
       fail the gate: {{ health_gate_ceph_blocking_checks }}.
-    success_msg: "Ceph health {{ health_gate_ceph_status }} acceptable."
+    success_msg: "Ceph health {{ health_gate_ceph_status }} acceptable, checks={{ health_gate_ceph_checks }}."
 
 # One query feeds both the OSD and the mon checks below: `ceph node ls`
 # (type "all") returns {"osd": {host: [ids]}, "mon": {host: [names]}, ...}.
@@ -95,13 +91,6 @@
       {{ (_health_gate_ceph_nodes.stdout | from_json)['osd'].get(health_gate_target_host, []) }}
     health_gate_target_mons: >-
       {{ (_health_gate_ceph_nodes.stdout | from_json)['mon'].get(health_gate_target_host, []) }}
-
-- name: Note hosts with no OSDs skip ok-to-stop
-  ansible.builtin.debug:
-    msg: >-
-      {{ health_gate_target_host }} hosts no Ceph OSDs; ok-to-stop check
-      not applicable.
-  when: health_gate_target_osds | length == 0
 
 - name: Check ceph osd ok-to-stop for the target host's OSDs
   ansible.builtin.command:

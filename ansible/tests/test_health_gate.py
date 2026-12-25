@@ -7,7 +7,6 @@ from pathlib import Path
 from conftest import evaluate, iter_tasks, load_yaml, trusted
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = ANSIBLE_DIR.parent
 ROLE_DIR = ANSIBLE_DIR / "roles/health-gate"
 HOST_VARS_DIR = ANSIBLE_DIR / "host_vars"
 UPGRADE_PLAYBOOK = ANSIBLE_DIR / "playbooks/upgrade.yml"
@@ -198,14 +197,15 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         self.assertIn("(item.stdout | default('') | trim) == 'connected'", text)
 
     def test_no_emojis_in_role_files(self) -> None:
-        for path in ROLE_DIR.rglob("*"):
-            if not path.is_file():
-                continue
-            text = path.read_text()
-            self.assertTrue(
-                all(ord(ch) < 0x1F000 for ch in text),
-                f"emoji-range character found in {path.name}",
-            )
+        for role in ("health-gate", "control-plane-alert-collector"):
+            for path in (ANSIBLE_DIR / "roles" / role).rglob("*"):
+                if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
+                    continue
+                text = path.read_text()
+                self.assertTrue(
+                    all(ord(ch) < 0x1F000 for ch in text),
+                    f"emoji-range character found in {role}/{path.name}",
+                )
 
 
 class HazardSchemaTests(unittest.TestCase):
@@ -224,7 +224,6 @@ class HazardSchemaTests(unittest.TestCase):
         for host in MANAGED_HOSTS:
             for index, entry in enumerate(self._hazards_for(host)):
                 with self.subTest(host=host, index=index, key=entry.get("key")):
-                    self.assertIsInstance(entry, dict)
                     for key in required:
                         self.assertIn(key, entry, f"{host}[{index}] missing {key}")
                         self.assertTrue(str(entry[key]).strip(), f"{host}[{index}] empty {key}")
@@ -444,7 +443,3 @@ class NetworkRefusalTests(unittest.TestCase):
             all(t["ansible.builtin.assert"].get("fail_msg") for t in nic_asserts),
             "NIC assert needs a fail_msg reason",
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

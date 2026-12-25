@@ -10,7 +10,6 @@
   when:
     - manage_grub | default(true)
     - grub_iommu_enable | default(false)
-    - ansible_facts['architecture'] not in ['aarch64', 'arm64']
 
 - name: Prepend IOMMU flags to GRUB cmdline
   ansible.builtin.set_fact:

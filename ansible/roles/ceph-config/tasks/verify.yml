@@ -63,15 +63,13 @@
   register: _ceph_health
   changed_when: false
 
-- name: Parse Ceph cluster health
-  ansible.builtin.set_fact:
-    ceph_health_status: "{{ (_ceph_health.stdout | from_json).status }}"
-
 - name: Assert Ceph cluster health is not HEALTH_ERR
   ansible.builtin.assert:
     that:
       - ceph_health_status != 'HEALTH_ERR'
     fail_msg: "Ceph cluster health is {{ ceph_health_status }}"
+  vars:
+    ceph_health_status: "{{ (_ceph_health.stdout | from_json).status }}"
 
 - name: Find pre-apply Ceph config snapshots
   ansible.builtin.find:
@@ -115,17 +113,15 @@
         | community.general.json_query("[?section=='osd' && name=='osd_memory_target_autotune' && mask=='']")
       }}
 
-- name: Parse per-OSD memory targets
-  ansible.builtin.set_fact:
-    ceph_per_osd_memory_targets: >-
-      {{
-        ceph_verify_live_config
-        | community.general.json_query("[?name=='osd_memory_target' && section!='osd']")
-      }}
-
 - name: Assert per-OSD memory targets stay above 2 GiB
   ansible.builtin.assert:
     that:
       - (ceph_per_osd_memory_targets | map(attribute='value') | map('int') | min) >= 2147483648
     fail_msg: "Found per-OSD osd_memory_target below 2147483648 bytes"
+  vars:
+    ceph_per_osd_memory_targets: >-
+      {{
+        ceph_verify_live_config
+        | community.general.json_query("[?name=='osd_memory_target' && section!='osd']")
+      }}
   when: ceph_per_osd_memory_targets | length > 0

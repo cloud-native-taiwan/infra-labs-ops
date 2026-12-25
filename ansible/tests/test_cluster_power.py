@@ -223,7 +223,3 @@ class OrderingTests(unittest.TestCase):
             "Archive the state file so the next shutdown starts fresh",
         ]
         self.assertEqual(order, sorted(order, key=names.index))
-
-
-if __name__ == "__main__":
-    unittest.main()

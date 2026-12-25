@@ -37,8 +37,7 @@
               'who': item.who,
               'option': item.option,
               'expected': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else item.value),
-              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_present_actual),
-              'reason': item.reason
+              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_present_actual)
             }
           ]
       }}
@@ -56,10 +55,6 @@
     label: "{{ item.who }}/{{ item.option }}"
   when: (ceph_present_matches | length == 0) or ((ceph_present_actual | string) != (item.value | string))
 
-- name: Count present matches
-  ansible.builtin.set_fact:
-    _ceph_present_ok: "{{ (ceph_config_desired | selectattr('state', 'equalto', 'present') | list | length) - (ceph_config_present_mismatches | length) }}"
-
 - name: Initialize absent violation list
   ansible.builtin.set_fact:
     ceph_config_absent_violations: []
@@ -73,8 +68,7 @@
             {
               'who': item.who,
               'option': item.option,
-              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_absent_matches[0].value),
-              'reason': item.reason
+              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_absent_matches[0].value)
             }
           ]
       }}
@@ -90,10 +84,6 @@
   loop_control:
     label: "{{ item.who }}/{{ item.option }}"
   when: ceph_absent_matches | length > 0
-
-- name: Count absent matches
-  ansible.builtin.set_fact:
-    _ceph_absent_ok: "{{ (ceph_config_desired | selectattr('state', 'equalto', 'absent') | list | length) - (ceph_config_absent_violations | length) }}"
 
 - name: Initialize audit-only report
   ansible.builtin.set_fact:
@@ -130,10 +120,6 @@
   loop_control:
     label: "{{ item.who }}/{{ item.option }}"
 
-- name: Note audit-only count
-  ansible.builtin.set_fact:
-    _ceph_audit_only_count: "{{ ceph_config_audit_report | length }}"
-
 - name: Initialize unmanaged entry list
   ansible.builtin.set_fact:
     ceph_config_unmanaged: []
@@ -169,6 +155,9 @@
     - not (item.name is match(_ignore_combined) or item.section is match(_ignore_combined))
 
 - name: "=== CEPH CONFIG AUDIT SUMMARY ==="
+  vars:
+    _present_total: "{{ ceph_config_desired | selectattr('state', 'equalto', 'present') | list | length }}"
+    _absent_total: "{{ ceph_config_desired | selectattr('state', 'equalto', 'absent') | list | length }}"
   ansible.builtin.debug:
     msg: |
       ====================================================
@@ -176,7 +165,7 @@
       ====================================================
 
       PRESENT entries (should exist with correct value):
-        OK: {{ _ceph_present_ok }} / {{ (_ceph_present_ok | int) + (ceph_config_present_mismatches | length) }}
+        OK: {{ (_present_total | int) - (ceph_config_present_mismatches | length) }} / {{ _present_total }}
       {% if ceph_config_present_mismatches | length > 0 %}
         DRIFT ({{ ceph_config_present_mismatches | length }}):
       {% for m in ceph_config_present_mismatches %}
@@ -185,7 +174,7 @@
       {% endif %}
 
       ABSENT entries (should NOT exist in live config):
-        OK: {{ _ceph_absent_ok }} / {{ (_ceph_absent_ok | int) + (ceph_config_absent_violations | length) }}
+        OK: {{ (_absent_total | int) - (ceph_config_absent_violations | length) }} / {{ _absent_total }}
       {% if ceph_config_absent_violations | length > 0 %}
         STILL PRESENT ({{ ceph_config_absent_violations | length }}):
       {% for v in ceph_config_absent_violations %}
@@ -193,7 +182,7 @@
       {% endfor %}
       {% endif %}
 
-      AUDIT-ONLY entries ({{ _ceph_audit_only_count }} tracked):
+      AUDIT-ONLY entries ({{ ceph_config_audit_report | length }} tracked):
       {% for a in ceph_config_audit_report %}
         - {{ a.who }} / {{ a.option }}: current={{ a.current }} ({{ a.note }})
       {% endfor %}

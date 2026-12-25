@@ -17,9 +17,3 @@
     group: root
     mode: "0644"
   when: kvm_nested_module | trim | length > 0
-
-- name: Remove x86 KVM config from ARM hosts
-  ansible.builtin.file:
-    path: /etc/modprobe.d/kvm.conf
-    state: absent
-  when: kvm_nested_module | trim | length == 0

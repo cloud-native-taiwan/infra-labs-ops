@@ -11,27 +11,20 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 HOST_VARS_DIR = REPO_ROOT / "host_vars"
 
 
-def load_host_vars(host: str) -> dict:
-    with (HOST_VARS_DIR / f"{host}.yml").open() as handle:
-        return yaml.safe_load(handle)
-
-
 def main() -> int:
-    network_env = Environment(
-        loader=FileSystemLoader(str(REPO_ROOT / "roles/network/templates")),
-        undefined=StrictUndefined,
-    )
-    grub_env = Environment(
-        loader=FileSystemLoader(str(REPO_ROOT / "roles/grub/templates")),
+    env = Environment(
+        loader=FileSystemLoader(
+            [REPO_ROOT / "roles/network/templates", REPO_ROOT / "roles/grub/templates"]
+        ),
         undefined=StrictUndefined,
     )
 
-    bond_template = network_env.get_template("bond0.j2")
-    grub_template = grub_env.get_template("default_grub.j2")
+    bond_template = env.get_template("bond0.j2")
+    grub_template = env.get_template("default_grub.j2")
 
     for host_file in sorted(HOST_VARS_DIR.glob("*.yml")):
         host = host_file.stem
-        host_vars = load_host_vars(host)
+        host_vars = yaml.safe_load(host_file.read_text())
 
         if host_vars.get("network_manage", True):
             rendered_bond = bond_template.render(**host_vars)

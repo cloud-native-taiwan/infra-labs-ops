@@ -235,7 +235,6 @@ class CollectorFailSafeTests(unittest.TestCase):
         # textfile; mkstemp defaults to 0600, so write_atomic must widen to 0644.
         import os
         import stat
-        import tempfile
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "out.prom")
@@ -292,17 +291,3 @@ class CollectorRoleStructureTests(unittest.TestCase):
         text = (ROLE_DIR / "tasks/main.yml").read_text()
         self.assertIn("--check", text, "must self-test the script before scheduling")
         self.assertIn("control-plane-alert-collector.timer", text)
-
-    def test_no_emojis_in_role_files(self) -> None:
-        for path in ROLE_DIR.rglob("*"):
-            if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
-                continue
-            text = path.read_text()
-            self.assertTrue(
-                all(ord(ch) < 0x1F000 for ch in text),
-                f"emoji-range character found in {path.name}",
-            )
-
-
-if __name__ == "__main__":
-    unittest.main()

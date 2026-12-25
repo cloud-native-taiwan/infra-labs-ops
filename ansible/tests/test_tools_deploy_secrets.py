@@ -177,7 +177,3 @@ class ToolsDeploySecretsTests(unittest.TestCase):
                 evaluate(compose["changed_when"], {"compose_result": {"stderr": "Recreated"}}),
                 tool,
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

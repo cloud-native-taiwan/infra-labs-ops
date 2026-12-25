@@ -22,9 +22,7 @@ import re
 import unittest
 from pathlib import Path
 
-import yaml
-
-from conftest import evaluate
+from conftest import evaluate, load_yaml
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
 CEPH_CLUSTER_VARS = ANSIBLE_DIR / "group_vars/ceph_cluster.yml"
@@ -72,14 +70,6 @@ EXPR_UNMANAGED_IGNORE = (
 )
 
 
-def _load_yaml(path: Path) -> dict:
-    with path.open() as handle:
-        return yaml.safe_load(handle)
-
-
-_ev = evaluate
-
-
 def _json_query_match(live: list[dict], section: str, name: str, mask: str) -> list[dict]:
     """Python mirror of ``[?section=='S' && name=='N' && mask=='M']``."""
     return [
@@ -91,11 +81,17 @@ def _json_query_match(live: list[dict], section: str, name: str, mask: str) -> l
     ]
 
 
+def _matches(entry: dict, live: list[dict]) -> list[dict]:
+    section = evaluate(EXPR_SECTION, {"item": entry})
+    mask = evaluate(EXPR_MASK, {"item": entry})
+    return _json_query_match(live, section, entry["option"], mask)
+
+
 class CephAuditLogicTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cluster = _load_yaml(CEPH_CLUSTER_VARS)
-        defaults = _load_yaml(CEPH_DEFAULTS)
+        cluster = load_yaml(CEPH_CLUSTER_VARS)
+        defaults = load_yaml(CEPH_DEFAULTS)
         cls.ignore_patterns = cluster["ceph_config_ignore_patterns"]
         cls.desired = cluster["ceph_config_desired"]
         cls.audit_only = cluster["ceph_config_audit_only"]
@@ -106,30 +102,28 @@ class CephAuditLogicTests(unittest.TestCase):
             "ceph_config_desired": cls.desired,
             "ceph_config_audit_only": cls.audit_only,
         }
-        cls.ignore_combined = _ev(EXPR_IGNORE_COMBINED, cls.base)
+        cls.ignore_combined = evaluate(EXPR_IGNORE_COMBINED, cls.base)
 
     def test_who_splits_global_has_empty_mask(self):
         v = {"item": {"who": "global"}}
-        self.assertEqual(_ev(EXPR_SECTION, v), "global")
-        self.assertEqual(_ev(EXPR_MASK, v), "")
+        self.assertEqual(evaluate(EXPR_SECTION, v), "global")
+        self.assertEqual(evaluate(EXPR_MASK, v), "")
 
     def test_who_splits_section_and_mask(self):
         v = {"item": {"who": "osd/host:openstack06"}}
-        self.assertEqual(_ev(EXPR_SECTION, v), "osd")
-        self.assertEqual(_ev(EXPR_MASK, v), "host:openstack06")
+        self.assertEqual(evaluate(EXPR_SECTION, v), "osd")
+        self.assertEqual(evaluate(EXPR_MASK, v), "host:openstack06")
 
     def _present(self, entry: dict, live: list[dict]) -> dict:
-        section = _ev(EXPR_SECTION, {"item": entry})
-        mask = _ev(EXPR_MASK, {"item": entry})
-        matches = _json_query_match(live, section, entry["option"], mask)
+        matches = _matches(entry, live)
         v = {**self.base, "item": entry, "ceph_present_matches": matches}
-        actual = _ev(EXPR_PRESENT_ACTUAL, v)
+        actual = evaluate(EXPR_PRESENT_ACTUAL, v)
         v["ceph_present_actual"] = actual
         return {
-            "mismatch": _ev(EXPR_PRESENT_MISMATCH, v),
+            "mismatch": evaluate(EXPR_PRESENT_MISMATCH, v),
             "actual": actual,
-            "expected_display": _ev(EXPR_PRESENT_EXPECTED, v),
-            "actual_display": _ev(EXPR_PRESENT_ACTUAL_DISPLAY, v),
+            "expected_display": evaluate(EXPR_PRESENT_EXPECTED, v),
+            "actual_display": evaluate(EXPR_PRESENT_ACTUAL_DISPLAY, v),
         }
 
     def test_present_match_is_not_drift(self):
@@ -161,10 +155,8 @@ class CephAuditLogicTests(unittest.TestCase):
         self.assertEqual(result["actual_display"], "<redacted>")
 
     def _absent_violation(self, entry: dict, live: list[dict]) -> bool:
-        section = _ev(EXPR_SECTION, {"item": entry})
-        mask = _ev(EXPR_MASK, {"item": entry})
-        matches = _json_query_match(live, section, entry["option"], mask)
-        return _ev(EXPR_ABSENT_VIOLATION, {**self.base, "ceph_absent_matches": matches})
+        matches = _matches(entry, live)
+        return evaluate(EXPR_ABSENT_VIOLATION, {**self.base, "ceph_absent_matches": matches})
 
     def test_absent_still_present_is_violation(self):
         entry = {"who": "mon", "option": "public_network"}
@@ -176,12 +168,10 @@ class CephAuditLogicTests(unittest.TestCase):
         self.assertFalse(self._absent_violation(entry, live=[]))
 
     def _audit_current(self, entry: dict, live: list[dict]):
-        section = _ev(EXPR_SECTION, {"item": entry})
-        mask = _ev(EXPR_MASK, {"item": entry})
-        matches = _json_query_match(live, section, entry["option"], mask)
+        matches = _matches(entry, live)
         v = {**self.base, "item": entry, "ceph_audit_matches": matches}
-        v["_audit_raw"] = _ev(EXPR_AUDIT_RAW, v)
-        return _ev(EXPR_AUDIT_CURRENT, v)
+        v["_audit_raw"] = evaluate(EXPR_AUDIT_RAW, v)
+        return evaluate(EXPR_AUDIT_CURRENT, v)
 
     def test_audit_only_present_shows_value(self):
         entry = {"who": "osd", "option": "bdev_ioring"}
@@ -214,20 +204,20 @@ class CephAuditLogicTests(unittest.TestCase):
         for name in ("container_image", "mgr/dashboard/foo", "osd_mclock_max_capacity_iops_hdd"):
             with self.subTest(name=name):
                 self.assertTrue(
-                    _ev("name is match(_c)", {"name": name, "_c": self.ignore_combined})
+                    evaluate("name is match(_c)", {"name": name, "_c": self.ignore_combined})
                 )
 
     def test_ignore_combined_ignores_managed_names(self):
         for name in ("public_network", "osd_memory_target"):
             with self.subTest(name=name):
                 self.assertFalse(
-                    _ev("name is match(_c)", {"name": name, "_c": self.ignore_combined})
+                    evaluate("name is match(_c)", {"name": name, "_c": self.ignore_combined})
                 )
 
     def _is_unmanaged(self, live_entry: dict) -> bool:
-        live_who = _ev(EXPR_LIVE_WHO, {"item": live_entry})
+        live_who = evaluate(EXPR_LIVE_WHO, {"item": live_entry})
         v = {**self.base, "item": live_entry, "_live_who": live_who, "_ignore_combined": self.ignore_combined}
-        return _ev(EXPR_UNMANAGED_MEMBERSHIP, v) and _ev(EXPR_UNMANAGED_IGNORE, v)
+        return evaluate(EXPR_UNMANAGED_MEMBERSHIP, v) and evaluate(EXPR_UNMANAGED_IGNORE, v)
 
     def test_unmanaged_entry_is_flagged(self):
         entry = {"section": "global", "mask": "", "name": "some_unmanaged_option", "value": "1"}
@@ -274,7 +264,3 @@ class CephAuditLogicTests(unittest.TestCase):
                     re.sub(r"\s+", "", fragment), squeezed,
                     f"Expression drifted from audit.yml; update the test constant: {fragment}",
                 )
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -143,7 +143,3 @@ class HaproxyRenderTests(unittest.TestCase):
         self.assertNotIn("option httpchk", rendered)
         # A server with no ssl/sni still gets the default check flag.
         self.assertIn("server bmc 127.0.0.1:9080 check", rendered)
-
-
-if __name__ == "__main__":
-    unittest.main()

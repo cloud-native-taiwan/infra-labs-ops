@@ -47,18 +47,6 @@
     - Update Exim Config
     - Restart Exim4
 
-- name: Check exim password source on control node
-  ansible.builtin.stat:
-    path: "{{ mail_passwd_client_src }}"
-  delegate_to: localhost
-  become: false
-  register: mail_passwd_client_src_stat
-
-- name: Fail when exim password source is missing
-  ansible.builtin.fail:
-    msg: "Create {{ mail_passwd_client_src }} before running playbooks/bootstrap.yml."
-  when: not mail_passwd_client_src_stat.stat.exists
-
 - name: Deploy exim password file
   ansible.builtin.copy:
     src: "{{ mail_passwd_client_src }}"

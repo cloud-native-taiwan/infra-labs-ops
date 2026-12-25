@@ -29,18 +29,6 @@
     owner: "{{ ansible_user }}"
     group: "{{ ansible_user }}"
 
-- name: Check authorized keys source on control node
-  ansible.builtin.stat:
-    path: "{{ ssh_authorized_keys_src }}"
-  delegate_to: localhost
-  become: false
-  register: base_authorized_keys_src
-
-- name: Fail when authorized keys source is missing
-  ansible.builtin.fail:
-    msg: "Create {{ ssh_authorized_keys_src }} before running playbooks/bootstrap.yml."
-  when: not base_authorized_keys_src.stat.exists
-
 - name: Deploy authorized keys
   ansible.builtin.copy:
     src: "{{ ssh_authorized_keys_src }}"

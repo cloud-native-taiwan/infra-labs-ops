@@ -1,7 +1,6 @@
 # promtool unit tests for kolla/config/prometheus/blackbox-alerts.rules.
 #
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # These tests validate rule LOGIC -- the cert-expiry bands and the probe-failure
 # alert -- against the blackbox exporter's standard metric names. They do NOT
 # prove the probe is configured; that requires the globals endpoints list and a

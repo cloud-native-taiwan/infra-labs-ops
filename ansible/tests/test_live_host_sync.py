@@ -2,7 +2,7 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-import yaml
+from conftest import load_yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 
@@ -28,11 +28,6 @@ def parse_inventory(path: Path) -> dict[str, list[str]]:
         groups[current_group].append(line)
 
     return groups
-
-
-def load_yaml(path: Path):
-    with path.open() as handle:
-        return yaml.safe_load(handle)
 
 
 class LiveHostSyncTests(unittest.TestCase):
@@ -291,7 +286,3 @@ class LiveHostSyncTests(unittest.TestCase):
         self.assertIn("Pin-Priority: 990", rendered_pref)
         self.assertIn("Package: *", rendered_pref)
         self.assertIn("Pin-Priority: 1", rendered_pref)
-
-
-if __name__ == "__main__":
-    unittest.main()

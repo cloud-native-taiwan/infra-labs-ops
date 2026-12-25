@@ -55,7 +55,3 @@ class CephApplyLogicTests(unittest.TestCase):
             EXPR_APPLY_VALUE, {"ceph_config_desired": desired, "item": mismatch}
         )
         self.assertEqual(value, "real")
-
-
-if __name__ == "__main__":
-    unittest.main()

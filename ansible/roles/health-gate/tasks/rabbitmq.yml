@@ -58,15 +58,6 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Report RabbitMQ cluster view per node
-  ansible.builtin.debug:
-    msg: >-
-      RabbitMQ {{ item.node }}: running_nodes={{ item.running_count }},
-      partitions={{ item.partitions }}
-  loop: "{{ health_gate_rabbitmq_nodes }}"
-  loop_control:
-    label: "{{ item.node }}"
-
 - name: Assert no node reports a partition and all see full membership
   ansible.builtin.assert:
     that:

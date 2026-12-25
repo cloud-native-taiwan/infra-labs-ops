@@ -53,7 +53,3 @@ class VerifyTuningRabbitMQTests(unittest.TestCase):
     def test_assert_uses_offender_list(self) -> None:
         task = _live_task("RabbitMQ live: assert service queues are quorum")
         self.assertIn("rmq_service_queues_not_quorum", str(task["ansible.builtin.assert"]["that"]))
-
-
-if __name__ == "__main__":
-    unittest.main()

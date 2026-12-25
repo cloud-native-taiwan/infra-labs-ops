@@ -168,13 +168,6 @@
         inventory_hostname in groups['compute']
         or inventory_hostname in groups['controller']
 
-    - name: Report already-rebooted hosts
-      ansible.builtin.debug:
-        msg: >-
-          {{ inventory_hostname }} already runs newest installed kernel
-          {{ reboot_target_kernel }}; skipping disruptive reboot sequence.
-      when: reboot_old_kernel == reboot_target_kernel
-
     # Resumed campaign: a host rebooted by an aborted earlier run is already
     # on the newest kernel, so the reboot block below is skipped. Its
     # container recovery must still be proven before the campaign moves on.
@@ -191,7 +184,6 @@
         path: "{{ reboot_report_path }}"
         create: true
         mode: "0644"
-        insertafter: EOF
         line: >-
           {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
           host={{ inventory_hostname }} status=skipped
@@ -266,25 +258,15 @@
           ansible.builtin.set_fact:
             reboot_pre_containers: "{{ reboot_persistent_running }}"
 
-        - name: Show reboot decision summary
-          ansible.builtin.debug:
-            msg:
-              host: "{{ inventory_hostname }}"
-              kernel: "{{ reboot_old_kernel }} -> {{ reboot_target_kernel }}"
-              hazards: "{{ reboot_hazards }}"
-              running_vm_count: "{{ reboot_pre_vms | length }}"
-              ceph_osds: "{{ health_gate_target_osds | default([]) }}"
-              ceph_health_before_flags: >-
-                {{ health_gate_ceph_status | default('not-checked') }}
-              running_container_count: "{{ reboot_pre_containers | length }}"
-
         - name: Operator go/no-go before reboot
           ansible.builtin.pause:
             prompt: >-
               Operator go/no-go for {{ inventory_hostname }}:
               hazards={{ reboot_hazard_keys }},
               VMs={{ reboot_pre_vms | length }},
+              containers={{ reboot_pre_containers | length }},
               Ceph OSDs={{ health_gate_target_osds | default([]) }},
+              Ceph health={{ health_gate_ceph_status | default('not-checked') }},
               kernel={{ reboot_old_kernel }} -> {{ reboot_target_kernel }}.
               Type GO to reboot, anything else aborts
           register: reboot_operator_go
@@ -374,7 +356,6 @@
                 reboot_timeout: "{{ reboot_timeout_seconds }}"
                 connect_timeout: 30
                 post_reboot_delay: 30
-              register: reboot_result
           rescue:
             - name: Pause for bond0_boot_failure recovery path
               ansible.builtin.pause:
@@ -427,7 +408,6 @@
           ansible.builtin.assert:
             that:
               - reboot_final_kernel == reboot_target_kernel
-              - reboot_final_kernel != reboot_old_kernel
             fail_msg: >-
               {{ inventory_hostname }} is running
               {{ reboot_final_kernel }}, expected {{ reboot_target_kernel }}
@@ -598,7 +578,6 @@
               reboot_pre_vms
               | difference(
                   reboot_post_vms_raw.stdout_lines
-                  | default([])
                   | map('trim')
                   | reject('equalto', '')
                   | list
@@ -640,7 +619,7 @@
               (virsh rc={{ reboot_post_vms_raw.rc | default('timeout') }}).
               Missing={{ reboot_vm_missing }},
               before={{ reboot_pre_vms }},
-              after={{ reboot_post_vms | default([]) }}.
+              after={{ reboot_post_vms }}.
           when: inventory_hostname in groups['compute']
 
         # PG recovery is proven BEFORE the flags come off: if this wait
@@ -799,7 +778,6 @@
             path: "{{ reboot_report_path }}"
             create: true
             mode: "0644"
-            insertafter: EOF
             line: >-
               {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
               host={{ inventory_hostname }} status=rebooted
@@ -808,7 +786,7 @@
               duration_seconds={{ reboot_duration_seconds }}
               hazards={{ reboot_hazard_keys }}
               pre_vms={{ reboot_pre_vms | length }}
-              missing_vms={{ reboot_vm_missing | default([]) }}
+              missing_vms={{ reboot_vm_missing }}
               pre_containers={{ reboot_pre_containers | length }}
               post_containers={{ reboot_post_containers | length }}
           delegate_to: localhost
@@ -836,7 +814,6 @@
             path: "{{ reboot_report_path }}"
             create: true
             mode: "0644"
-            insertafter: EOF
             line: >-
               {{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}
               host={{ inventory_hostname }} status=aborted

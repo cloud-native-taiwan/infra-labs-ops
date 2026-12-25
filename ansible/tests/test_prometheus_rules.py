@@ -119,12 +119,9 @@ def _duration_seconds(duration: str) -> float:
 
 
 def _rule_alertnames(rules: dict) -> set[str]:
-    names: set[str] = set()
-    for group in rules["groups"]:
-        for rule in group["rules"]:
-            if "alert" in rule:
-                names.add(rule["alert"])
-    return names
+    return {
+        rule["alert"] for group in rules["groups"] for rule in group["rules"] if "alert" in rule
+    }
 
 
 def _tested_alertnames(test_doc: dict) -> set[str]:
@@ -160,10 +157,6 @@ class RuleStructureTests(unittest.TestCase):
                     self.assertIn("name", group, "group missing a name")
                     self.assertTrue(group.get("rules"), f"group {group.get('name')} has no rules")
                     for rule in group["rules"]:
-                        # recording rules carry `record` instead of `alert`/severity.
-                        if "record" in rule and "alert" not in rule:
-                            self.assertTrue(rule.get("expr"), f"recording rule {rule['record']} missing expr")
-                            continue
                         alert = rule.get("alert")
                         self.assertTrue(alert, f"rule in {group['name']} missing alert name")
                         expr = rule.get("expr", "")
@@ -247,7 +240,7 @@ class DeadRuleLintTests(unittest.TestCase):
         """rate()/increase()/... need >= 2 samples in the window, so a window
         under two scrape intervals (e.g. [1m] at Kolla's 60s) never returns a
         value. 4x is the comfortable choice; 2x is the hard floor."""
-        interval = (load_yaml(GLOBALS_FILE) or {}).get("prometheus_scrape_interval", DEFAULT_SCRAPE_INTERVAL)
+        interval = load_yaml(GLOBALS_FILE).get("prometheus_scrape_interval", DEFAULT_SCRAPE_INTERVAL)
         floor = 2 * _duration_seconds(interval)
         self.assertGreater(floor, 0, f"cannot parse prometheus_scrape_interval {interval!r}")
         for rules_file in ALL_RULE_FILES:
@@ -309,7 +302,3 @@ class PromtoolTests(unittest.TestCase):
                     cwd=TEST_DIR, capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()
