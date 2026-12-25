@@ -18,10 +18,7 @@ ARCH_TAG="${TAG}-${ARCH}"
 VENV="/home/debian/dev/bin/activate"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Tracked build config. Passing --config-file makes oslo.config use ONLY
-# this file and skip the default /etc/kolla/kolla-build.conf, so any
-# host-side profile filter (which would silently drop cloudkitty) is
-# bypassed and the image set is reproducible from the repo.
+# Passed via --config-file on purpose; see the header of kolla/kolla-build.conf.
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_CONF="${REPO_ROOT}/kolla/kolla-build.conf"
 # Ceph-consuming images that must carry aes256k-capable client libs
