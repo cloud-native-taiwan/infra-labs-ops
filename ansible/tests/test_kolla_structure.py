@@ -11,19 +11,12 @@ KOLLA_DIR = REPO_ROOT / "kolla"
 
 
 def inventory_groups(path: Path) -> dict[str, list[str]]:
-    """Return group -> host list using Ansible's own inventory parser.
-
-    Ansible expands range patterns (``openstack[01:02]``) and resolves
-    ``:children`` / ``:vars`` sections natively, so no hand-rolled INI parsing
-    is needed.
-    """
+    """Return group -> host list using Ansible's own inventory parser."""
     inventory = InventoryManager(loader=DataLoader(), sources=[str(path)])
     return inventory.get_groups_dict()
 
 
 class KollaStructureTests(unittest.TestCase):
-    """Smoke tests verifying kolla/ directory structure after merge."""
-
     def test_globals_yml_exists_and_parses(self):
         globals_path = KOLLA_DIR / "globals.yml"
         self.assertTrue(globals_path.exists(), "kolla/globals.yml missing")
@@ -65,12 +58,10 @@ class KollaStructureTests(unittest.TestCase):
         )
 
         ansible_groups = inventory_groups(ANSIBLE_DIR / "hosts")
-        # Kolla-managed hosts are those in controller or compute groups
         kolla_managed = set(ansible_groups.get("controller", [])) | set(
             ansible_groups.get("compute", [])
         )
 
-        # Every OpenStack node in kolla/multinode should appear in Ansible inventory
         missing_from_ansible = kolla_hosts - kolla_managed
         self.assertFalse(
             missing_from_ansible,
@@ -78,7 +69,6 @@ class KollaStructureTests(unittest.TestCase):
             f"{missing_from_ansible}. Update both inventories when adding/removing hosts.",
         )
 
-        # Every Kolla-managed Ansible host should appear in kolla/multinode
         missing_from_kolla = kolla_managed - kolla_hosts
         self.assertFalse(
             missing_from_kolla,

@@ -259,7 +259,7 @@ class CollectorRoleStructureTests(unittest.TestCase):
             self.assertTrue((ROLE_DIR / rel).exists(), f"missing {rel}")
 
     def test_defaults_mirror_health_gate_container_names(self) -> None:
-        """R10: container knobs must match health-gate so the two stay in sync."""
+        """Container knobs must match health-gate so the two stay in sync."""
         defaults = load_yaml(ROLE_DIR / "defaults/main.yml")
         hg = load_yaml(HEALTH_GATE_DEFAULTS)
         self.assertEqual(defaults["cpa_rabbitmq_container"], hg["health_gate_rabbitmq_container"])

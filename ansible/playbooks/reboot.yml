@@ -212,8 +212,7 @@
             name: health-gate
           vars:
             health_gate_target_host: "{{ inventory_hostname }}"
-            # This play is attended and has explicit operator pauses. Keep the
-            # role unchanged while acknowledging blocking hazards here.
+            # Attended play: the operator pauses below cover blocking hazards.
             health_gate_ack_hazards: true
 
         - name: Initialize pre-reboot VM list
@@ -647,10 +646,9 @@
         # PG recovery is proven BEFORE the flags come off: if this wait
         # fails, the abort leaves noout/norebalance set on the still
         # degraded cluster. Health status is not checked here because the
-        # flags themselves hold the cluster in HEALTH_WARN; every PG state
-        # must match reboot_ceph_pg_ok_regex instead (reboot_ceph_pgs_settled);
-        # a freshly failed-over mgr reports PGs as unknown, which the regex
-        # rejects. The rc == 0 guard keeps a
+        # flags themselves hold the cluster in HEALTH_WARN. A freshly
+        # failed-over mgr reports PGs as unknown, which keeps this waiting.
+        # The rc == 0 guard keeps a
         # transient cephadm failure inside the retry loop ("and"
         # short-circuits, so _ceph_status is never parsed from bad stdout).
         - name: Wait for PG recovery before unsetting Ceph flags

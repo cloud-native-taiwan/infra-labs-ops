@@ -12,10 +12,8 @@
 # Point-of-apply refusal: do not template bond0 against NIC names that do not
 # exist on the live host. The bond slaves come from inventory (interface1 /
 # interface2); if a NIC was renamed by a firmware/kernel change the rendered
-# config would silently produce a dead bond (the exact failure class behind
-# openstack01's bond0 boot issue). Fail closed with the mismatch instead of
-# guessing. ansible_facts.interfaces normalizes dots to underscores, so this
-# only checks the physical slave NICs, not the bond0.<vlan> sub-interfaces.
+# config would silently produce a dead bond. Fail closed with the mismatch
+# instead of guessing.
 - name: Assert inventory bond slave NICs exist on the live host
   ansible.builtin.assert:
     that:

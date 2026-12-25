@@ -108,7 +108,6 @@ class CephAuditLogicTests(unittest.TestCase):
         }
         cls.ignore_combined = _ev(EXPR_IGNORE_COMBINED, cls.base)
 
-    # --- who -> section/mask split -------------------------------------------
     def test_who_splits_global_has_empty_mask(self):
         v = {"item": {"who": "global"}}
         self.assertEqual(_ev(EXPR_SECTION, v), "global")
@@ -119,7 +118,6 @@ class CephAuditLogicTests(unittest.TestCase):
         self.assertEqual(_ev(EXPR_SECTION, v), "osd")
         self.assertEqual(_ev(EXPR_MASK, v), "host:openstack06")
 
-    # --- present-mismatch bucket ---------------------------------------------
     def _present(self, entry: dict, live: list[dict]) -> dict:
         section = _ev(EXPR_SECTION, {"item": entry})
         mask = _ev(EXPR_MASK, {"item": entry})
@@ -162,7 +160,6 @@ class CephAuditLogicTests(unittest.TestCase):
         self.assertEqual(result["expected_display"], "<redacted>")
         self.assertEqual(result["actual_display"], "<redacted>")
 
-    # --- absent-violation bucket ---------------------------------------------
     def _absent_violation(self, entry: dict, live: list[dict]) -> bool:
         section = _ev(EXPR_SECTION, {"item": entry})
         mask = _ev(EXPR_MASK, {"item": entry})
@@ -178,7 +175,6 @@ class CephAuditLogicTests(unittest.TestCase):
         entry = {"who": "mon", "option": "public_network"}
         self.assertFalse(self._absent_violation(entry, live=[]))
 
-    # --- audit-only bucket ---------------------------------------------------
     def _audit_current(self, entry: dict, live: list[dict]):
         section = _ev(EXPR_SECTION, {"item": entry})
         mask = _ev(EXPR_MASK, {"item": entry})
@@ -208,7 +204,6 @@ class CephAuditLogicTests(unittest.TestCase):
         entry = {"who": "global", "option": "rgw_keystone_admin_password"}
         self.assertEqual(self._audit_current(entry, live=[]), "__absent__")
 
-    # --- ignore-pattern fold -------------------------------------------------
     def test_ignore_combined_folds_all_patterns(self):
         expected = "(?:" + ")|(?:".join(self.ignore_patterns) + ")"
         self.assertEqual(self.ignore_combined, expected)
@@ -229,7 +224,6 @@ class CephAuditLogicTests(unittest.TestCase):
                     _ev("name is match(_c)", {"name": name, "_c": self.ignore_combined})
                 )
 
-    # --- unmanaged bucket ----------------------------------------------------
     def _is_unmanaged(self, live_entry: dict) -> bool:
         live_who = _ev(EXPR_LIVE_WHO, {"item": live_entry})
         v = {**self.base, "item": live_entry, "_live_who": live_who, "_ignore_combined": self.ignore_combined}
@@ -256,7 +250,6 @@ class CephAuditLogicTests(unittest.TestCase):
         entry = {"section": "osd", "mask": "host:openstack06", "name": "osd_memory_target", "value": "1"}
         self.assertFalse(self._is_unmanaged(entry))
 
-    # --- drift guard ---------------------------------------------------------
     def test_expression_fragments_present_in_audit_yml(self):
         # Whitespace-stripped on both sides so multi-line YAML folding (e.g. the
         # unmanaged-membership when:) still matches the single-line constants.

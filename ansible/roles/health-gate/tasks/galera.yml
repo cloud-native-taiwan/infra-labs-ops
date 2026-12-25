@@ -1,13 +1,9 @@
 ---
 # Galera gate: every controller node must be wsrep Synced, and the cluster
-# must see all expected members. A node in Donor/Desync or Joining still
-# answers but is unsafe to lose; a shrunk cluster_size means we already lost
-# a peer and must not disrupt another.
+# must see all expected members.
 #
-# Credentials: no secrets live in the repo. Kolla does not enable unix-socket
-# auth (root requires a password), so the query authenticates with
-# `health_gate_galera_password`, supplied at runtime from Kolla's vaulted
-# passwords.yml (`-e @.../passwords.yml --ask-vault-pass`). The task is
+# Kolla does not enable unix-socket auth (root requires a password), so the
+# query authenticates with `health_gate_galera_password`. The task is
 # no_log so the password never reaches output or retry dumps.
 #
 # wsrep status vars queried from each node independently — there is no single
@@ -84,8 +80,7 @@
     # --batch prints one "NAME<TAB>VALUE" line per variable; split each line
     # once on whitespace into a dict (values like "Joining: receiving State
     # Transfer" contain spaces). No regex: escape sequences inside a YAML block
-    # scalar reach Jinja un-unescaped on ansible-core 2.19+, which made the
-    # previous regex_search patterns match a literal backslash and crash.
+    # scalar reach Jinja un-unescaped on ansible-core 2.19+.
     # Same parse as _health_gate_wsrep_poll on the query task above (keep in
     # sync). A line with an empty value is dropped (selectattr '1' defined) rather
     # than crashing dict(). Missing keys default to unsafe values, so the

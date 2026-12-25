@@ -1,7 +1,5 @@
-# promtool unit tests for kolla/config/prometheus/ipmi-alerts.rules.
-#
-# Run by ansible/tests/test_prometheus_rules.py (from this directory, so
-# rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py (promtool, from this directory,
+# so rule_files is relative to here).
 rule_files:
   - ../../../kolla/config/prometheus/ipmi-alerts.rules
 

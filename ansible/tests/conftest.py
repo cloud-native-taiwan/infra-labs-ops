@@ -1,8 +1,4 @@
-"""Shared helpers for the ansible structure tests.
-
-test_ceph_schema.py and test_live_host_sync.py still carry their own copies
-of load_yaml; they can migrate here opportunistically.
-"""
+"""Shared helpers for the ansible structure tests."""
 
 from collections.abc import Iterator
 from pathlib import Path

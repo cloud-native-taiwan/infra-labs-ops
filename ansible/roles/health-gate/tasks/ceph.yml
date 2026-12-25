@@ -2,11 +2,6 @@
 # Ceph gate: cluster health acceptable AND every OSD on the target host is
 # ok-to-stop. Run inside a cephadm shell on the bootstrap host (the only
 # place the Ceph CLI exists on this fleet); all commands delegate there.
-#
-# `ceph health` alone is insufficient — a cluster can be HEALTH_WARN for
-# benign reasons yet still unsafe to lose a specific OSD (or vice versa). The
-# authoritative question for "may I take this host down" is
-# `ceph osd ok-to-stop <ids>`, which checks that no PG would go inactive.
 
 - name: Check Ceph cluster health
   ansible.builtin.command:
@@ -94,9 +89,8 @@
     # host absent from a map is positive evidence the target carries none
     # (e.g. a pure compute node), which skips that ok-to-stop below. A
     # FAILED query, by contrast, fails the gate above rather than being
-    # mistaken for "none" — that ambiguity is why the previous per-host
-    # `osd ls-tree` + ignore-errors approach was unsafe. The type sections
-    # are indexed strictly, so a missing "osd"/"mon" section aborts too.
+    # mistaken for "none". The type sections are indexed strictly, so a
+    # missing "osd"/"mon" section aborts too.
     health_gate_target_osds: >-
       {{ (_health_gate_ceph_nodes.stdout | from_json)['osd'].get(health_gate_target_host, []) }}
     health_gate_target_mons: >-

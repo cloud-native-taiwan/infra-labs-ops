@@ -149,9 +149,8 @@
   vars:
     _live_who: "{{ item.section ~ '/' ~ item.mask if item.mask | default('') | length > 0 else item.section }}"
     _unmanaged_entry: "{{ item | combine({'value': '<redacted>'}) if item.name is search(ceph_config_secret_option_pattern) else item }}"
-    # All ignore patterns folded into one alternation of non-capturing groups so a
-    # single native `is match` (start-anchored, like the per-pattern original)
-    # yields a real boolean — no string-to-bool coercion (removed in core 2.23).
+    # One alternation so a single start-anchored `is match` gives `when` a real
+    # boolean (ansible-core 2.23 drops string-to-bool coercion).
     _ignore_combined: "{{ '(?:' ~ (ceph_config_ignore_patterns | join(')|(?:')) ~ ')' }}"
   loop: "{{ ceph_live_config }}"
   when:

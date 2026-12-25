@@ -34,7 +34,7 @@ grub_zswap_modules:
 network_restart_delay_seconds: 15
 
 sysctl_config:
-  # --- Network buffer tuning (64 MiB max, sized for 25 GbE / 1 ms RTT) ---
+  # --- Network buffer tuning (64 MiB max) ---
   net.core.rmem_max: 67108864
   net.core.wmem_max: 67108864
   net.ipv4.tcp_rmem: "4096 131072 67108864"
@@ -66,7 +66,7 @@ sysctl_config:
   vm.max_map_count: 524288
   # --- Nova/QEMU memory overcommit (trust Nova scheduler, OOM killer handles rest) ---
   vm.overcommit_memory: 1
-  # --- OVN conntrack table (default 65536 too small for multi-VM tenant networking) ---
+  # --- OVN conntrack table (default 262144; raised for multi-VM tenant headroom) ---
   net.netfilter.nf_conntrack_max: 524288
   net.netfilter.nf_conntrack_tcp_timeout_established: 1800
   net.netfilter.nf_conntrack_tcp_timeout_time_wait: 30

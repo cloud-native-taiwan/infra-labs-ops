@@ -22,7 +22,6 @@
       net.ipv4.ip_nonlocal_bind: "1"
       net.ipv4.tcp_mtu_probing: "1"
   tasks:
-    # --- Sysctl verification ---
     - name: "Sysctl: read new tuning values"
       ansible.builtin.command: sysctl -n {{ item.key }}
       loop: "{{ expected_sysctl | dict2items }}"
@@ -53,7 +52,6 @@
       loop_control:
         label: "{{ item.item.key }}"
 
-    # --- NVMe verification ---
     - name: "NVMe: discover devices"
       ansible.builtin.find:
         paths: /sys/block
@@ -106,7 +104,6 @@
         fail_msg: "/etc/udev/rules.d/99-nvme-ceph.rules not found"
         success_msg: "NVMe udev rule deployed"
 
-    # --- THP verification ---
     - name: "THP: read enabled"
       ansible.builtin.slurp:
         src: /sys/kernel/mm/transparent_hugepage/enabled
@@ -140,7 +137,6 @@
         fail_msg: "/etc/tmpfiles.d/99-thp.conf not found"
         success_msg: "THP tmpfiles.d deployed"
 
-    # --- Ring buffer verification ---
     - name: "Ring: get current settings for interface1"
       ansible.builtin.shell: |
         ethtool -g {{ interface1 }} 2>/dev/null
@@ -222,10 +218,6 @@
         src: "{{ globals_path }}"
       register: globals_content
 
-    # Queue types are not set in globals.yml: kolla-ansible >= 2025.1 ignores
-    # the old om_enable_rabbitmq_*quorum* toggles (tests/test_kolla_structure.py
-    # keeps them out). global.conf below is the real reply-queue override, and
-    # the live play checks that service queues are quorum.
     - name: "RabbitMQ config: stat global oslo.messaging override"
       ansible.builtin.stat:
         path: "{{ globals_path | dirname }}/config/global.conf"

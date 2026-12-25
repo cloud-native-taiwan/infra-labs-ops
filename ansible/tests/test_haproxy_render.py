@@ -1,8 +1,9 @@
 """Render tests for roles/haproxy/templates/haproxy.cfg.j2.
 
 The template uses only native Jinja2 filters (join, map, default, lower), so it
-renders under a plain Jinja2 environment exactly as the render_templates.py
-script exercises the network/grub templates.
+renders under a plain Jinja2 environment. Line breaks can differ from the
+deployed file: Ansible's template module sets trim_blocks, this environment does
+not.
 """
 
 import unittest
@@ -15,7 +16,7 @@ HAPROXY_TEMPLATES = ANSIBLE_DIR / "roles/haproxy/templates"
 
 
 def _base_vars() -> dict:
-    """Representative variables covering every conditional branch in the template."""
+    """Baseline variables; tests override them to reach other branches."""
     return {
         "haproxy_stats_socket": "/run/haproxy/admin.sock",
         "haproxy_global_maxconn": 4096,
@@ -77,7 +78,6 @@ class HaproxyRenderTests(unittest.TestCase):
         rendered = _render()
         self.assertIn("global", rendered)
         self.assertIn("maxconn 4096", rendered)
-        # Cipher lists are colon-joined.
         self.assertIn(
             "ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256",
             rendered,
@@ -104,7 +104,6 @@ class HaproxyRenderTests(unittest.TestCase):
     def test_http_frontend_denies_when_redirect_disabled(self):
         rendered = _render({"haproxy_http_redirect_to_https": False})
         self.assertNotIn("redirect scheme https code 301", rendered)
-        # http_in falls through to the deny backend instead of redirecting.
         http_in = rendered.split("frontend https_in")[0]
         self.assertIn("default_backend deny_unknown", http_in)
 

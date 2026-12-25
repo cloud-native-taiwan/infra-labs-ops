@@ -1,9 +1,4 @@
-"""Structure tests for the health-gate role and per-host hazards metadata.
-
-Mirrors the pytest-over-YAML idiom used by test_ceph_schema.py and
-test_live_host_sync.py: parse the YAML/structure on disk and assert the
-contract, without touching any live host.
-"""
+"""Structure tests for the health-gate role and per-host hazards metadata."""
 
 import json
 import unittest

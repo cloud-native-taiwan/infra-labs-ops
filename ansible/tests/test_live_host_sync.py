@@ -224,10 +224,7 @@ class LiveHostSyncTests(unittest.TestCase):
             self.assertIn(f"address 192.168.113.{suffix}/24", rendered, host)
 
     def test_grub_iommu_is_runtime_detected(self):
-        """IOMMU vendor flag is no longer in host_vars; the grub role
-        detects it at runtime via ansible_facts['processor'].  Verify
-        that host_vars carry the boolean toggle instead of a hardcoded
-        vendor flag."""
+        """The grub role adds IOMMU flags at runtime; host_vars carry only the toggle."""
         for host in ("openstack01", "openstack02", "openstack04", "openstack05", "openstack06"):
             hv = load_yaml(ANSIBLE_DIR / "host_vars" / f"{host}.yml")
             self.assertTrue(hv.get("grub_iommu_enable"), host)

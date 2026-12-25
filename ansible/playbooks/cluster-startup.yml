@@ -23,7 +23,7 @@
     reboot_command_timeout_seconds: "{{ cluster_power_command_timeout_seconds }}"
     # bond0 and every bond0.<vlan>, numbered or not (the provider VLANs
     # 2116/2240 carry no host address), parsed from `ip -j addr show`.
-    # Stored with set_fact as cluster_power_ifaces: peers read it through
+    # Stored with set_fact below: peers read the names and addresses through
     # hostvars, which does not expose play vars.
     cluster_power_parsed_ifaces: >-
       {{
@@ -347,7 +347,7 @@
 
     # Services that gave up while Galera had no primary component (the
     # outage, the Ceph wait and the recovery prompt) are started again
-    # before the gate probes them; held units are disabled, so not listed.
+    # before the gate probes them.
     # reset-failed clears any start limit; start is a no-op for running units.
     - name: Clear failed state of Kolla units
       ansible.builtin.command:
@@ -412,9 +412,6 @@
              | map('regex_replace', '^kolla-', '')
              | map('regex_replace', '-container[.]service$', '') | list }}
 
-    # Once up, nova_compute hard-reboots every guest whose DB state is
-    # still running (resume_guests_state_on_host_boot) through the API
-    # proven above.
     # ignore_errors on a probe keeps a host that became unreachable from
     # stopping the play: it silently leaves ansible_play_hosts instead.
     - name: Assert no host dropped out of the play

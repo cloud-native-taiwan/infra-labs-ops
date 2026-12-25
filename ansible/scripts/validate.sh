@@ -38,7 +38,6 @@ fi
   tests/test_mariadb_backup_units.py \
   tests/test_kolla_structure.py -v
 
-# Validate Python tools under tools/
 for tool_dir in "${REPO_ROOT}"/tools/*/; do
   [ -f "${tool_dir}/pyproject.toml" ] || continue
   tool_name="$(basename "${tool_dir}")"

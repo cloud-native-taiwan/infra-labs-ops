@@ -87,12 +87,7 @@ class CephSchemaTests(unittest.TestCase):
                     self.fail(f"Invalid regex in ceph_config_ignore_patterns[{index}]: {pattern} ({exc})")
 
     def test_desired_who_splits_into_section_mask(self) -> None:
-        """Verify who values parse correctly into section/mask for ceph config dump matching.
-
-        Live ceph config dump uses 'section' + 'mask' fields, not 'who'.
-        E.g., who='osd/host:openstack04' must split to section='osd', mask='host:openstack04'.
-        Values without '/' must have empty mask (section='global', mask='').
-        """
+        """Live ceph config dump exposes 'section' and 'mask' fields, not 'who'."""
         desired = self.ceph_cluster["ceph_config_desired"]
         safe_chars = re.compile(r"^[a-zA-Z0-9._:\-]+$")
 

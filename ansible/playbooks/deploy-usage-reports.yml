@@ -1,6 +1,3 @@
-# Deploy usage_reports to the deploy host (not the OpenStack/Ceph fleet).
-# The deploy host controls the cluster and runs operational tools.
-#
 # Container spec is defined in tools/usage_reports/docker-compose.yml
 # (single source of truth). This playbook syncs source code and secrets
 # to the remote host, then drives docker compose.
@@ -16,8 +13,7 @@
     # Image tag to deploy: pass -e tools_image_tag=sha-<commit> (see
     # build-tools.yml). No default here on purpose -- silently falling back to
     # the floating "latest" tag defeats the point of pinning a specific build.
-    # Build-artifact excludes shared by both rsync tasks below; each task
-    # appends its own source-specific excludes.
+
     rsync_common_excludes: >-
       --exclude=.venv
       --exclude=.git

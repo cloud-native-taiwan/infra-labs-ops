@@ -51,9 +51,9 @@
     - name: Record cluster state before any disruption
       when: not cluster_power_state_stat.stat.exists
       block:
-        # Fleet-wide Galera, RabbitMQ, OVN and Ceph health; the Ceph
-        # ok-to-stop part is scoped to the bootstrap host, which is enough
-        # to prove no PG is already short of replicas.
+        # Fleet-wide Galera, RabbitMQ, OVN and Ceph health. ok-to-stop only
+        # covers the bootstrap host's OSDs and mon; degraded PGs anywhere fail
+        # the role's health_gate_ceph_blocking_checks.
         - name: Run the HA health gate once
           ansible.builtin.include_role:
             name: health-gate

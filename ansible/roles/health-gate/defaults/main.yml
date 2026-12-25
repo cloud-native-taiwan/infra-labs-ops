@@ -1,26 +1,23 @@
 ---
 # health-gate role defaults
 #
-# This role is the HA pre-flight gate for disruptive operations (upgrade,
-# cert renewal, and playbooks/reboot.yml). It fails CLOSED: any check
+# This role is the HA gate for disruptive operations (upgrade, reboot,
+# networking restart, cluster power). It fails CLOSED: any check
 # that cannot prove the fleet is safe to disrupt aborts the play with a
-# reason. It never sleeps-and-hopes the way the old `pause: 30` did.
+# reason.
 #
 # Every check is individually skippable via the *_enabled toggles below, but
 # all default to true. Skipping a check is an explicit operator decision and
 # is logged in the run output.
 
-# ---------------------------------------------------------------------------
-# Target of the disruption
-# ---------------------------------------------------------------------------
 # The host that is about to be rebooted / upgraded / have its service
-# restarted. Ceph ok-to-stop is scoped to THIS host's OSDs. Required for the
-# Ceph check; other checks are fleet-wide and tolerate it being unset.
+# restarted. Scopes the hazard lookup and Ceph ok-to-stop (THIS host's OSDs
+# and mons); the other checks are fleet-wide.
 # In a `serial: 1` play this is normally `inventory_hostname`.
 health_gate_target_host: "{{ inventory_hostname }}"
 
 # ---------------------------------------------------------------------------
-# Where the control-plane CLIs live (verify against the live fleet before use)
+# Where the control-plane CLIs live
 # ---------------------------------------------------------------------------
 # Galera, RabbitMQ and the OVN SB DB run as Kolla Docker containers on the
 # controllers; one group knob locates all three (a missing group fails loudly
@@ -55,11 +52,6 @@ health_gate_galera_sync_retries: 60
 # ---------------------------------------------------------------------------
 # RabbitMQ
 # ---------------------------------------------------------------------------
-# Why: each node's cluster_status lists only the peers it can reach, so a
-# single node's view can look healthy while the cluster is split. We
-# therefore query EVERY node and fail if ANY node reports a partition or sees
-# fewer running nodes than expected. On RabbitMQ 4.3 `partitions` is always
-# empty, so the running-node count is the live signal (docs/adr/0006).
 health_gate_rabbitmq_enabled: true
 health_gate_rabbitmq_expected_size: "{{ groups[health_gate_controller_group] | length }}"
 
@@ -79,8 +71,7 @@ health_gate_ceph_enabled: true
 health_gate_ceph_allow_warn: false
 # Health check codes that fail the gate even with allow_warn: a down or
 # partitioned daemon, or PGs already short of replicas or inactive. A benign
-# warning (e.g. OSDMAP_FLAGS from noout) never raises these, so allow_warn
-# can no longer let a down monitor slip through.
+# warning (e.g. OSDMAP_FLAGS from noout) never raises these.
 health_gate_ceph_blocking_checks:
   - MON_DOWN
   - MON_NETSPLIT
@@ -109,27 +100,16 @@ health_gate_ceph_report_acceptable: >-
 # ---------------------------------------------------------------------------
 # OVN
 # ---------------------------------------------------------------------------
-# Why: a stale Chassis row (a chassis that no longer exists but was never
-# cleaned from the OVN SB DB) makes the logical topology lie about where
-# ports live, and rebooting around it can strand floating IPs. We assert
-# every expected chassis is present and flag any unexpected/stale rows.
 health_gate_ovn_enabled: true
 # The SB DB (the only DB the chassis check reads) runs on the controllers.
 health_gate_ovn_sb_container: ovn_sb_db
-# A Chassis row alone does not prove ovn-controller is alive (a stale row
-# outlives a dead daemon), so the gate also asks each expected chassis host's
-# ovn-controller for its SB connection status via ovn-appctl.
 health_gate_ovn_controller_container: ovn_controller
 # Hosts that must each have a live Chassis registered in OVN SB: every host
 # running ovn-controller, which on this hyperconverged fleet is the compute
 # group (the controllers are also computes; openstack06 is Ceph-only and has
 # no chassis). There is no separate `network` group in this inventory.
 health_gate_ovn_expected_chassis_group: compute
-# OVN NB/SB raft clusters (on the controllers): every member must report
-# "Status: cluster member", a leader or follower role, a known leader, and
-# the full server list. Chassis rows can look fine while a DB member has
-# dropped out or an election is stuck, and losing a second member then
-# loses quorum. Control sockets follow Kolla's ovn-ctl defaults (the DB
+# Control sockets follow Kolla's ovn-ctl defaults (the DB
 # sockets are /run/ovn/ovn{nb,sb}_db.sock, no ctl override).
 health_gate_ovn_raft_enabled: true
 health_gate_ovn_raft_expected_size: "{{ groups[health_gate_controller_group] | length }}"

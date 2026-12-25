@@ -3,7 +3,7 @@
 # Run by ansible/tests/test_prometheus_rules.py (which shells out to
 # `promtool test rules` from this directory, so rule_files is relative to here).
 # This file is upstream-derived (Ceph's prometheus_alerts.yml) and not fully
-# covered: these cases pin only the rules fixed for the 2026-11-07 audit (M3).
+# covered: these cases pin only the rules fixed locally (see PINNED_RULES).
 #
 # interval: 1m mirrors Kolla's default prometheus_scrape_interval (60s), which
 # also drives prometheus_ceph_exporter_interval. The mgr exporter scrape job is
