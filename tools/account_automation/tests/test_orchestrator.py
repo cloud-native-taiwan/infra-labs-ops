@@ -620,3 +620,108 @@ def test_cancelled_deletion_needs_a_new_aged_preview(
     run_pass(date(2026, 9, 5), "ready_to_delete")
     openstack.delete_user_and_project.assert_called_once_with("test_user")
     assert sheet["Status"] == "deleted"
+
+
+def test_run_refuses_rows_that_share_a_username(make_row, make_config) -> None:
+    # Row 2 was purged but its sheet write failed. Acting on both rows would
+    # create the new account from row 4 and delete it on the next retry of row 2.
+    old = make_row(
+        row_number=2,
+        username="alice",
+        status=Status.READY_TO_DELETE,
+        delete_preview_sent_at=date(2026, 3, 1),
+    )
+    unparseable = InvalidRow(
+        row_number=3,
+        username="ALICE",
+        status=Status.PENDING_DELETE,
+        reason="bad date",
+        has_delete_preview=True,
+    )
+    new = make_row(row_number=4, username="Alice", email="not-an-email", status=Status.APPROVED)
+    other = make_row(row_number=5, username="bob", status=Status.APPROVED)
+    openstack = MagicMock()
+    openstack.account_exists.return_value = False
+    repo = FakeRepo((old, unparseable, new, other))
+
+    outcome = run(make_config(), repo, openstack, MagicMock(), today=date(2026, 3, 25))
+
+    openstack.delete_user_and_project.assert_not_called()
+    assert [c.args[0] for c in openstack.create_user_and_project.call_args_list] == [other]
+    assert [(row.row_number, row.username, row.status, row.reason) for row in outcome.invalid] == [
+        (2, "alice", Status.READY_TO_DELETE, "Username is also on row 3, 4"),
+        (3, "ALICE", Status.PENDING_DELETE, "bad date; Username is also on row 2, 4"),
+        (4, "Alice", Status.APPROVED, "Invalid email; Username is also on row 2, 3"),
+    ]
+    assert outcome.invalid[1].has_delete_preview
+    assert [result.row for result in outcome.results] == [other]
+    assert [update.row_number for update in repo.writes] == [5]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (Status.READY_TO_DELETE, Status.APPROVED),
+        (Status.APPROVED, Status.READY_TO_DELETE),
+        # An expired row is not processed, but its account still exists.
+        (Status.EXPIRED, Status.READY_TO_DELETE),
+        (Status.READY_TO_DELETE, Status.EXPIRED),
+        (Status.EXPIRED, Status.RENEWAL),
+    ],
+)
+def test_run_refuses_two_rows_with_the_same_username(
+    make_row, make_config, first: Status, second: Status
+) -> None:
+    rows = tuple(
+        make_row(
+            row_number=number,
+            username="alice",
+            status=status,
+            delete_preview_sent_at=(
+                date(2026, 3, 1) if status is Status.READY_TO_DELETE else None
+            ),
+        )
+        for number, status in ((2, first), (3, second))
+    )
+    openstack = MagicMock()
+    openstack.account_exists.return_value = False
+    repo = FakeRepo(rows)
+
+    outcome = run(make_config(), repo, openstack, MagicMock(), today=date(2026, 3, 25))
+
+    assert openstack.mock_calls == []
+    assert repo.writes == []
+    assert outcome.results == ()
+    # The expired row blocks the other one without being reported itself.
+    assert [(row.row_number, row.reason) for row in outcome.invalid] == [
+        (row.row_number, f"Username is also on row {5 - row.row_number}")
+        for row in rows
+        if row.status is not Status.EXPIRED
+    ]
+
+
+def test_run_reports_rows_without_a_username_as_invalid_not_shared(
+    make_row, make_config
+) -> None:
+    rows = tuple(make_row(row_number=number, username="") for number in (2, 3))
+
+    outcome = run(make_config(), FakeRepo(rows), MagicMock(), MagicMock())
+
+    assert [row.reason for row in outcome.invalid] == ["Invalid username"] * 2
+
+
+@pytest.mark.parametrize("finished", [Status.DELETED, None])
+def test_run_allows_a_username_reused_from_a_finished_row(
+    make_row, make_config, finished: Status | None
+) -> None:
+    old = make_row(row_number=2, username="alice", status=finished)
+    new = make_row(row_number=3, username="alice", status=Status.APPROVED)
+    openstack = MagicMock()
+    openstack.account_exists.return_value = False
+
+    outcome = run(
+        make_config(), FakeRepo((old, new)), openstack, MagicMock(), today=date(2026, 3, 25)
+    )
+
+    openstack.create_user_and_project.assert_called_once()
+    assert outcome.invalid == ()

@@ -114,10 +114,11 @@ class ProcessingResult:
 
 @dataclass(frozen=True)
 class InvalidRow:
-    """A sheet row that must not be acted on: unparseable, or failed validation.
+    """A sheet row that must not be acted on.
 
     Repositories return one in place of a SheetRow when a cell cannot be
-    parsed; the orchestrator also builds one for a row that fails validation.
+    parsed; the orchestrator also builds one for a row that fails validation
+    or shares its username with another row.
     It carries only what is needed to gate and report it and to clear a stale
     delete preview, so it cannot be handed to a processor by mistake.
     """

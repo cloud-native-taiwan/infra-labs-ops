@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date
 
 from account_automation.config import AppConfig
@@ -42,6 +44,12 @@ def run(
     results: list[ProcessingResult] = []
     invalid: list[InvalidRow] = []
 
+    # Every status but deleted means the account exists or is about to. That
+    # includes expired, which has no processor: the account is only disabled.
+    rows_by_username = _rows_by_username(
+        row for row in rows if row.status not in (None, Status.DELETED)
+    )
+
     for row in rows:
         clear_failure = (
             _clear_preview_only(row, repo, config) if _has_stale_preview(row) else None
@@ -62,13 +70,22 @@ def run(
             )
             continue
 
+        others = [
+            n for n in rows_by_username.get(row.username.lower(), []) if n != row.row_number
+        ]
+        shared = [f"Username is also on row {', '.join(map(str, others))}"] if others else []
+
+        # Every reason is reported at once, so one sheet edit can fix them all.
         if isinstance(row, InvalidRow):
-            invalid.append(_skip_invalid(row))
+            reason = "; ".join([row.reason, *shared])
+            invalid.append(_skip_invalid(replace(row, reason=reason)))
             continue
         is_valid, message = validators.validate_row(row)
-        if not is_valid:
+        reasons = shared if is_valid else [message, *shared]
+        if reasons:
+            reason = "; ".join(reasons)
             invalid.append(
-                _skip_invalid(InvalidRow(row.row_number, row.username, row.status, message))
+                _skip_invalid(InvalidRow(row.row_number, row.username, row.status, reason))
             )
             continue
 
@@ -104,6 +121,22 @@ def run(
         _log_result(row, result, action=_determine_action(result, config))
 
     return RunOutcome(results=tuple(results), invalid=tuple(invalid))
+
+
+def _rows_by_username(rows: Iterable[SheetRow | InvalidRow]) -> dict[str, list[int]]:
+    """Row numbers of ``rows`` per username.
+
+    Each row acts on the account named by its username, so two rows for one
+    name would act on each other's account: a deletion being retried would
+    remove the account a newer row has just been given.
+    """
+    by_username: dict[str, list[int]] = {}
+    for row in rows:
+        # Keystone compares names without case. An empty name fails validation.
+        # lower(), not casefold(): valid names are ASCII, and "ß" is not "ss".
+        if row.username:
+            by_username.setdefault(row.username.lower(), []).append(row.row_number)
+    return by_username
 
 
 def _has_stale_preview(row: SheetRow | InvalidRow) -> bool:

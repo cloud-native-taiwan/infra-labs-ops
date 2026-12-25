@@ -60,6 +60,28 @@ A preview or deletion that cannot be completed is a failure, never an empty or p
 - **Deletion**: every resource is still attempted, but if anything could not be listed or deleted, the project is **not** deleted and the error names what remains. Fix the cause and delete again; the retry works even though the user and group are already gone. Servers, load balancers, snapshots and volumes are waited for (up to 120 s each), so a slow volume can fail one run and be gone by the next.
 - **Roles**: after assigning or removing a role the tool checks Keystone, and fails if the change did not take effect.
 
+### Shared usernames
+
+Each row acts on the account named by its username, so a username may be on only one row that has, or is about to get, an account. Those rows are the ones with a status the tool acts on (`approved`, `active`, `expiring`, `renewal`, `pending_delete`, `ready_to_delete`) plus `expired` rows, whose account is disabled but still exists. Names are compared without case. Rows that are `deleted` or have a blank or unrecognized status do not count, so a username can be given out again once the old row is `deleted`.
+
+When two or more such rows share a username, none of them is acted on. Each one the tool would act on is logged at WARNING as `Username is also on row N` and counted as invalid (exit code `65`) on every run until an admin resolves it. An `expired` row blocks the others without being reported itself. Without this rule, a deletion that is still being retried on an old row would remove the account a newer row has just been given.
+
+The tool cannot tell which row owns the account, so an admin has to. One rule comes before everything else: **never leave a `pending_delete` or `ready_to_delete` row as the only row for a username unless the account that exists now is the one that row is meant to delete.** Changing or blanking the other rows releases it, and its preview may already be old enough for the deletion to run that night.
+
+1. Find out who owns what exists now, from evidence rather than from what happens to exist:
+   - `openstack user show --domain <domain-id> <username> -c email` and `openstack project show --domain <domain-id> <username>` show whether the user and the project exist and whose user it is. `account-automation preview <username>` shows nothing when the managed project is gone, even if a user was kept because of roles in other projects.
+   - The tool's log shows what each row did: provisioning, deletion and failed sheet writes.
+   - A project without a user proves nothing by itself: it can be an older row's [incomplete deletion](#incomplete-deletion) or a newer row's [unfinished provisioning](#unfinished-provisioning).
+2. Take every row that must not act out of play, deletion rows first:
+   - A `pending_delete` or `ready_to_delete` row whose account is confirmed gone (its deletion ran and only the sheet write failed): set it to `deleted`.
+   - A `pending_delete` or `ready_to_delete` row that must not delete the account that exists now, or whose target you cannot confirm: blank its `Status`. This also discards its preview, so a later deletion starts again with a new preview and the 4-day wait.
+   - A row that was never provisioned and has to wait for an older row to finish: blank its `Status` and restore it once the older row is `deleted`.
+   - Two rows for the same person and the same account (a repeated form entry, or a re-application that an earlier version of the tool activated on a second row): keep the row that says what should happen to the account now and blank the other. If the row you keep is in the deletion flow, the rule above still applies.
+   - Two different applicants approved for the same username before either was provisioned: one of them needs a different username. Do not settle it by marking one row `deleted`.
+3. When one row is left, the next run processes it. `deleted` and blank only free the name in the sheet: if Keystone still has a user or project with that name, an `approved` row fails as described in [Unfinished provisioning](#unfinished-provisioning).
+
+Sheets that predate this rule can already contain such rows. Before the first scheduled run of a version that has this rule, run `account-automation run --dry-run` with that version (an older version does not report them) and resolve every `Username is also on row` warning; otherwise those rows stop being processed, including expiry, from the first run.
+
 ### Renewal
 
 After receiving the expiry warning, a user simply replies to the email to ask the admin for renewal. Once the admin approves, they set the `Status` cell to `RENEWAL`; the next run renews the account automatically:
@@ -176,7 +198,7 @@ The `run` subcommand takes an `flock` on `/tmp/account-automation.lock` to preve
 
 Each run ends with a `Processing summary: succeeded=N failed=N invalid=N` log line. Each failed row is logged at ERROR with its reason: `<ExceptionType>: <message>`, or just the message when the processor handled the error itself (there, any run of 20 or more letters, digits, `_` or `-`, such as an OpenStack ID, shows as `[REDACTED]`); a fatal error also logs its full traceback. Log messages, exception tracebacks and stack info all pass through secret redaction.
 
-**Invalid rows**: only rows whose `Status` has a processor (`approved`, `active`, `expiring`, `renewal`, `pending_delete`, `ready_to_delete`) are checked. A row that has one of those statuses but cannot be parsed (e.g. a non-numeric quota or a malformed date) or fails validation (username, email, duration, quota) is skipped and never acted on, logged at WARNING with its row number and reason, and counted as `invalid`; the other rows still process. Rows with no status, `expired` or `deleted` are not checked, so old data there never fails a run. An unrecognized `Status` value is logged at WARNING with its row number and skipped, but not counted as invalid. The only thing ever written to a skipped row is the clearing of a stale `DeletePreviewSentAt`; if that write fails, the row also counts as failed.
+**Invalid rows**: only rows whose `Status` has a processor (`approved`, `active`, `expiring`, `renewal`, `pending_delete`, `ready_to_delete`) are checked. A row that has one of those statuses but cannot be parsed (e.g. a non-numeric quota or a malformed date) or fails validation (username, email, duration, quota) is skipped and never acted on, logged at WARNING with its row number and reason, and counted as `invalid`; the other rows still process. Rows with no status, `expired` or `deleted` are not checked, so old data there never fails a run. A checked row whose username is also on another row that still has an account is skipped and counted as invalid too (see [Shared usernames](#shared-usernames)). An unrecognized `Status` value is logged at WARNING with its row number and skipped, but not counted as invalid. The only thing ever written to a skipped row is the clearing of a stale `DeletePreviewSentAt`; if that write fails, the row also counts as failed.
 
 **Success metric**: after a fully successful run (exit 0, not dry run, including `INFRA_LABS_DRY_RUN=true`), the tool atomically writes `task_account_automation.prom` (mode `0644`) to `INFRA_LABS_TEXTFILE_COLLECTOR_DIR`:
 
@@ -370,4 +392,4 @@ src/account_automation/
     └── ready_to_delete.py # READY_TO_DELETE -> DELETED
 ```
 
-Each row is processed independently -- one row's failure does not block others. Sheet updates are written per-row immediately after successful processing; a write failure for one row is logged, recorded as a failure, and retried on the next run (OpenStack mutations are idempotent; a newly approved row instead needs an admin, see [Unfinished provisioning](#unfinished-provisioning)) rather than aborting the rest of the pass. Invalid rows are skipped and reported without blocking the valid ones. All external API calls have timeouts and use retry with exponential backoff.
+Each row is processed independently -- one row's failure does not block others (the exception is rows with a [shared username](#shared-usernames), which block each other). Sheet updates are written per-row immediately after successful processing; a write failure for one row is logged, recorded as a failure, and retried on the next run (OpenStack mutations are idempotent; a newly approved row instead needs an admin, see [Unfinished provisioning](#unfinished-provisioning)) rather than aborting the rest of the pass. Invalid rows are skipped and reported without blocking the valid ones. All external API calls have timeouts and use retry with exponential backoff.
