@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
-from account_automation.services.rgw_admin import RgwAdminClient
+from account_automation.services.rgw_admin import RgwAdminClient, RgwBucket
 
 
 # A realistic implicit-tenant UID and its project-id half, used by delete tests.
@@ -238,13 +238,105 @@ def test_list_user_buckets_raises_on_non_json_body_without_user_lookup() -> None
     assert mock_get.call_count == 1
 
 
-def test_list_implicit_tenant_uids_returns_empty_on_unexpected_shape() -> None:
+def test_list_user_buckets_raises_on_unexpected_shape() -> None:
     client = _make_client()
+    with (
+        patch.object(client, "_get", return_value={"Code": "InternalError"}),
+        pytest.raises(ValueError, match="bucket listing"),
+    ):
+        client.list_user_buckets(_PID)
 
-    with patch.object(client, "_get", return_value=["unexpected"]):
-        result = client.list_implicit_tenant_uids()
 
-    assert result == []
+_BUCKET = {
+    "bucket": "data",
+    "usage": {"rgw.main": {"num_objects": 3, "size_actual": 4096}},
+}
+
+
+@pytest.mark.parametrize("bad_entry", [
+    {},
+    {"bucket": ""},
+    {"bucket": None},
+    {"bucket": 7},
+    "data",
+    None,
+    {"bucket": "b", "usage": None},
+    {"bucket": "b", "usage": {"rgw.main": []}},
+    {"bucket": "b", "usage": {"rgw.main": {"num_objects": "3"}}},
+    {"bucket": "b", "usage": {"rgw.main": {"size_actual": None}}},
+])
+def test_list_user_buckets_raises_on_a_malformed_entry(bad_entry: object) -> None:
+    client = _make_client()
+    with (
+        patch.object(client, "_get", return_value=[_BUCKET, bad_entry]),
+        pytest.raises(ValueError, match="bucket listing"),
+    ):
+        client.list_user_buckets(_PID)
+
+
+def test_list_user_buckets_accepts_valid_and_never_used_buckets() -> None:
+    client = _make_client()
+    # RGW reports empty usage for a bucket that never held an object.
+    with patch.object(client, "_get", return_value=[_BUCKET, {"bucket": "new", "usage": {}}]):
+        buckets = client.list_user_buckets(_PID)
+
+    assert buckets == [
+        RgwBucket(name="data", tenant=_PID, num_objects=3, size_bytes=4096),
+        RgwBucket(name="new", tenant=_PID, num_objects=0, size_bytes=0),
+    ]
+
+
+def test_empty_listings_stay_empty() -> None:
+    client = _make_client()
+    with patch.object(client, "_get", return_value=[]):
+        assert client.list_user_buckets(_PID) == []
+    with patch.object(client, "_get", return_value={"keys": [], "truncated": False}):
+        assert client.list_implicit_tenant_uids() == []
+
+
+@pytest.mark.parametrize("page", [
+    ["unexpected"],
+    {"Code": "InternalError"},
+    {"keys": "unexpected"},
+    # Truncated with no marker to continue from: the rest would be lost.
+    {"keys": [_UID], "truncated": True},
+    {"keys": [_UID], "truncated": True, "marker": ""},
+    {"keys": [_UID], "truncated": True, "marker": 7},
+    # Not known to be the last page.
+    {"keys": [_UID]},
+    {"keys": [_UID], "truncated": None},
+    {"keys": [_UID], "truncated": "false"},
+    {"keys": [_UID, None], "truncated": False},
+    {"keys": [_UID, {"user_id": "x"}], "truncated": False},
+    {"keys": [_UID, ""], "truncated": False},
+])
+def test_list_implicit_tenant_uids_raises_on_unexpected_shape(page: object) -> None:
+    client = _make_client()
+    with (
+        patch.object(client, "_get", return_value=page),
+        pytest.raises(ValueError, match="user listing"),
+    ):
+        client.list_implicit_tenant_uids()
+
+
+def test_list_implicit_tenant_uids_raises_on_repeated_marker() -> None:
+    page = {"keys": [_UID], "truncated": True, "marker": "m"}
+    client = _make_client()
+    # Two pages only, so a missing check fails on the third call instead of looping.
+    with (
+        patch.object(client, "_get", side_effect=[page, page]),
+        pytest.raises(ValueError, match="without a new marker"),
+    ):
+        client.list_implicit_tenant_uids()
+
+
+def test_list_implicit_tenant_uids_raises_on_http_error() -> None:
+    client = _make_client()
+    with (
+        patch.object(client._session, "get", return_value=_mock_response(500)),
+        pytest.raises(requests.HTTPError),
+    ):
+        client.list_implicit_tenant_uids()
 
 
 def test_requests_carry_connect_timeout_only() -> None:
@@ -256,7 +348,7 @@ def test_requests_carry_connect_timeout_only() -> None:
         client.list_user_buckets(_PID)
         client.delete_bucket("my-bucket", tenant=_PID)
 
-    # Connect timeout only: the caller swallows RGW errors and still deletes the
-    # project, so a read timeout on a slow listing or purge would orphan buckets.
+    # Connect timeout only: a read timeout would fail a slow but healthy listing
+    # or purge, and with it the whole account deletion.
     assert mock_get.call_args.kwargs["timeout"] == (10.0, None)
     assert mock_del.call_args.kwargs["timeout"] == (10.0, None)

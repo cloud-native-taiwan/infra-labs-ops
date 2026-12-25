@@ -43,9 +43,8 @@ _IMPLICIT_UID_RE = re.compile(rf"^({_PROJECT_ID})\$\1$")
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 # (connect, read) timeout: connect only, so an unreachable RGW cannot hang the
-# run (requests' default is no timeout). No read timeout on purpose: callers
-# log and swallow RGW errors and still delete the project, so cutting off a
-# slow but healthy listing or purge would orphan its buckets.
+# run (requests' default is no timeout). No read timeout on purpose: it would
+# fail a slow but healthy listing or purge, and with it the account deletion.
 REQUEST_TIMEOUT: tuple[float, None] = (10.0, None)
 
 
@@ -55,6 +54,20 @@ class RgwBucket:
     tenant: str
     num_objects: int
     size_bytes: int
+
+
+def _parse_bucket(entry: object, project_id: str) -> RgwBucket:
+    """Raise on a malformed entry: skipping it would hide a bucket from the caller."""
+    name = entry.get("bucket") if isinstance(entry, dict) else None
+    # Usage is empty for a bucket that never held an object.
+    usage = entry.get("usage", {}) if isinstance(entry, dict) else None
+    main = usage.get("rgw.main", {}) if isinstance(usage, dict) else None
+    if isinstance(name, str) and name and isinstance(main, dict):
+        num_objects = main.get("num_objects", 0)
+        size_bytes = main.get("size_actual", 0)
+        if isinstance(num_objects, int) and isinstance(size_bytes, int):
+            return RgwBucket(name, project_id, num_objects, size_bytes)
+    raise ValueError(f"Unexpected RGW bucket listing for project {project_id}: malformed entry")
 
 
 class RgwAdminClient:
@@ -125,21 +138,9 @@ class RgwAdminClient:
             return []
 
         if not isinstance(data, list):
-            return []
+            raise ValueError(f"Unexpected RGW bucket listing for user {uid}: not a list")
 
-        result = []
-        for entry in data:
-            name = entry.get("bucket", "")
-            if not name:
-                continue
-            usage = entry.get("usage", {}).get("rgw.main", {})
-            result.append(RgwBucket(
-                name=name,
-                tenant=project_id,
-                num_objects=usage.get("num_objects", 0),
-                size_bytes=usage.get("size_actual", 0),
-            ))
-        return result
+        return [_parse_bucket(entry, project_id) for entry in data]
 
     def delete_bucket(self, bucket_name: str, *, tenant: str = "") -> None:
         """Delete *bucket_name* and purge all its objects.
@@ -186,29 +187,29 @@ class RgwAdminClient:
 
         These correspond to Keystone projects that had object-storage usage.
         UIDs whose left half is absent from the live Keystone project set
-        belong to deleted (orphaned) projects.
+        belong to deleted (orphaned) projects.  Raises when the listing fails
+        or is incomplete, so callers never mistake that for "no users".
         """
-        try:
-            data: list[str] = []
-            marker = ""
-            while True:
-                params = {"list": "true"}
-                if marker:
-                    params["marker"] = marker
-                page = self._get("user", **params)
-                if not isinstance(page, dict):
-                    return []
-                keys = page.get("keys", [])
-                if not isinstance(keys, list):
-                    return []
-                data.extend(uid for uid in keys if isinstance(uid, str))
-                if not page.get("truncated"):
-                    break
-                next_marker = page.get("marker", "")
-                if not isinstance(next_marker, str) or not next_marker or next_marker == marker:
-                    break
-                marker = next_marker
-        except Exception as exc:
-            LOGGER.warning("Failed to list RGW user UIDs: %s", exc)
-            return []
+        data: list[str] = []
+        marker = ""
+        while True:
+            params = {"list": "true"}
+            if marker:
+                params["marker"] = marker
+            page = self._get("user", **params)
+            keys = page.get("keys") if isinstance(page, dict) else None
+            if not isinstance(page, dict) or not isinstance(keys, list):
+                raise ValueError("Unexpected RGW user listing: no list of keys")
+            if not all(isinstance(uid, str) and uid for uid in keys):
+                raise ValueError("Unexpected RGW user listing: malformed key")
+            truncated = page.get("truncated")
+            if not isinstance(truncated, bool):
+                raise ValueError("Unexpected RGW user listing: no truncated flag")
+            data.extend(keys)
+            if not truncated:
+                break
+            next_marker = page.get("marker", "")
+            if not isinstance(next_marker, str) or not next_marker or next_marker == marker:
+                raise ValueError("Incomplete RGW user listing: truncated without a new marker")
+            marker = next_marker
         return [uid for uid in data if _IMPLICIT_UID_RE.fullmatch(uid)]

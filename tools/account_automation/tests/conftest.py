@@ -2,6 +2,7 @@ import io
 import logging
 from collections.abc import Callable, Iterator
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -90,6 +91,21 @@ def mock_conn() -> MagicMock:
     conn.block_storage.volumes.return_value = []
     conn.image.images.return_value = []
     return conn
+
+
+@pytest.fixture
+def keystone_roles(mock_conn: MagicMock) -> set[str]:
+    """Role ids assigned on the project; assignments made through mock_conn show up here."""
+    assigned: set[str] = set()
+    identity = mock_conn.identity
+    identity.find_role.side_effect = lambda name, **_: SimpleNamespace(id=name, name=name)
+    identity.validate_user_has_project_role.side_effect = (
+        lambda _project, _user, role: role.id in assigned
+    )
+    identity.assign_project_role_to_user.side_effect = (
+        lambda _project, _user, role: assigned.add(role.id)
+    )
+    return assigned
 
 
 @pytest.fixture
