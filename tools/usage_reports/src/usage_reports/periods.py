@@ -40,8 +40,6 @@ def previous_month(reference: datetime) -> tuple[int, int]:
 def build_period(year: int, month: int, timezone: str) -> ReportPeriod:
     """Build a ReportPeriod with begin/end in UTC, anchored on calendar
     boundaries in the given timezone."""
-    if month < 1 or month > 12:
-        raise ValueError(f"month must be 1-12, got: {month}")
     tz = ZoneInfo(timezone)
     begin_local, end_local = month_bounds(year, month, tz)
 

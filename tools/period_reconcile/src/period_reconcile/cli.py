@@ -136,7 +136,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="-- <command ...> with a {period} placeholder for the period label.",
     )
 
-    parsed = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+    parsed = parser.parse_args(argv)
     # argparse.REMAINDER keeps the leading '--'; strip it for a clean argv.
     if parsed.command and parsed.command[0] == "--":
         parsed.command = parsed.command[1:]

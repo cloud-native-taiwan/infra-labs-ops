@@ -14,7 +14,6 @@ from infra_labs_common.retry import STANDARD_RETRY
 
 
 LOGGER = logging.getLogger(__name__)
-REDACTED_PASSWORD = "[REDACTED]"
 
 HORIZON_URL = "https://openstack.cloudnative.tw"
 SKYLINE_URL = "https://console.cloudnative.tw"
@@ -66,17 +65,15 @@ class ResendEmailService:
     def send_welcome_email(self, row: SheetRow, password: str, expiry_date: date) -> None:
         if self._config.dry_run:
             LOGGER.info(
-                "Dry run enabled; skipping welcome email for username=%s password=%s",
+                "Dry run enabled; skipping welcome email for username=%s",
                 row.username,
-                REDACTED_PASSWORD,
             )
             return
 
         LOGGER.info(
-            "Sending welcome email to email=%s for username=%s password=%s",
+            "Sending welcome email to email=%s for username=%s",
             row.email,
             row.username,
-            REDACTED_PASSWORD,
         )
         # Retry only the user-facing send: it carries the password, so retrying
         # the whole method (admin notification included) could re-send the

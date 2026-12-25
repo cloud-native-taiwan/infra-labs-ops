@@ -17,12 +17,7 @@ def _prepare_request(client: RgwAdminClient, url: str) -> requests.PreparedReque
 
 
 def test_prepared_request_includes_host_with_explicit_port() -> None:
-    client = RgwAdminClient(
-        "https://s3.cloudnative.tw:6780",
-        "access-key",
-        "secret-key",
-        "cloudnative",
-    )
+    client = _make_client()
 
     prepared = _prepare_request(client, "https://s3.cloudnative.tw:6780/admin/bucket")
 
@@ -92,11 +87,8 @@ def test_delete_bucket_omits_tenant_when_empty() -> None:
 def test_delete_bucket_raises_on_500() -> None:
     client = _make_client()
     with patch.object(client._session, "delete", return_value=_mock_response(500)):
-        try:
+        with pytest.raises(requests.HTTPError):
             client.delete_bucket("test-bucket")
-            assert False, "Expected HTTPError"
-        except requests.HTTPError:
-            pass
 
 
 def test_delete_user_succeeds_on_200() -> None:

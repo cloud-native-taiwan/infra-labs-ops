@@ -98,6 +98,4 @@ class ResendEmailService:
 
 
 def _admin_cc(admin_email: str) -> list[str]:
-    if not admin_email:
-        return []
     return [addr.strip() for addr in admin_email.split(",") if addr.strip()]

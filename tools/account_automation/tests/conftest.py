@@ -28,7 +28,6 @@ def make_row() -> Callable[..., SheetRow]:
             "status": Status.APPROVED,
             "expiry_date": date(2026, 4, 25),
             "expiry_email_sent_at": None,
-            "delete_preview_sent_at": None,
         }
         defaults.update(overrides)
         return SheetRow(**defaults)
@@ -42,18 +41,10 @@ def make_config() -> Callable[..., AppConfig]:
         defaults: dict[str, Any] = {
             "google_service_account_json": '{"type":"service_account"}',
             "spreadsheet_id": "spreadsheet-id",
-            "worksheet_name": "Sheet1",
             "openstack_cloud": "default",
             "openstack_domain_id": "domain-id",
-            "openstack_member_role": "member",
-            "openstack_lb_role": "load-balancer_member",
             "resend_api_key": "re_test_key",
             "resend_from_email": "infra@example.com",
-            "admin_email": "",
-            "expiry_warning_days": 14,
-            "grace_period_days": 7,
-            "dry_run": False,
-            "log_level": "INFO",
         }
         defaults.update(overrides)
         return AppConfig(**defaults)
@@ -98,16 +89,21 @@ def mock_conn() -> MagicMock:
     conn.block_storage.snapshots.return_value = []
     conn.block_storage.volumes.return_value = []
     conn.image.images.return_value = []
-    # Swift: default to object-store not available (no endpoint)
-    conn.object_store.get_endpoint.side_effect = Exception("service not found")
-    conn.session = MagicMock()
     return conn
 
 
 @pytest.fixture
-def service(make_config: Callable[..., AppConfig], mock_conn: MagicMock) -> OpenStackServiceImpl:
-    config = make_config()
-    with patch("account_automation.services.openstack_service.openstack") as mock_os:
-        mock_os.connect.return_value = mock_conn
-        svc = OpenStackServiceImpl(config)
-    return svc
+def make_service(
+    make_config: Callable[..., AppConfig], mock_conn: MagicMock
+) -> Callable[..., OpenStackServiceImpl]:
+    def factory(**overrides: Any) -> OpenStackServiceImpl:
+        with patch("account_automation.services.openstack_service.openstack") as mock_os:
+            mock_os.connect.return_value = mock_conn
+            return OpenStackServiceImpl(make_config(**overrides))
+
+    return factory
+
+
+@pytest.fixture
+def service(make_service: Callable[..., OpenStackServiceImpl]) -> OpenStackServiceImpl:
+    return make_service()

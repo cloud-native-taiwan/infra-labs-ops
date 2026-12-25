@@ -62,9 +62,7 @@ class CloudKittyService(Protocol):
         self, period: ReportPeriod, project_id: str | None = None
     ) -> tuple[ProjectUsage, ...]: ...
 
-    def get_scope_last_processed(
-        self, project_id: str | None = None
-    ) -> dict[str, datetime | None]: ...
+    def get_scope_last_processed(self) -> dict[str, datetime | None]: ...
 
 
 class CloudKittyServiceImpl:
@@ -130,12 +128,8 @@ class CloudKittyServiceImpl:
 
         return rows
 
-    def get_scope_last_processed(
-        self, project_id: str | None = None
-    ) -> dict[str, datetime | None]:
+    def get_scope_last_processed(self) -> dict[str, datetime | None]:
         params: dict[str, Any] = {"limit": SCOPE_PAGE_SIZE}
-        if project_id is not None:
-            params["project_id"] = project_id
 
         # /v2/scope is paginated (CloudKitty defaults to 100 rows) and returns
         # no `total`. A missed page can hide a lagging scope, so the gate would
@@ -311,7 +305,7 @@ def _row_to_cost(
         resource_id=resource_id,
         name="" if resource_id else _project_aggregate_name(kind),
         specs="",
-        hours=round(_qty_to_hours(kind, qty), 4),
+        hours=round(_qty_to_hours(qty), 4),
         cost=round(rate, 4),
     )
 
@@ -323,15 +317,13 @@ def _project_aggregate_name(kind: ResourceKind) -> str:
 
 
 def _coerce_kind(value: str) -> ResourceKind | None:
-    if not value:
-        return None
     try:
         return ResourceKind(value)
     except ValueError:
         return None
 
 
-def _qty_to_hours(kind: ResourceKind, qty: float) -> float:
+def _qty_to_hours(qty: float) -> float:
     """Convert CloudKitty `qty` to a wall-clock-hours figure.
 
     CloudKitty sums the per-period value (here, max(value) within each

@@ -462,10 +462,6 @@ def _load_manifest(path: str) -> dict[str, str]:
             "continue. Inspect/repair the file manually -- treating a corrupt "
             "manifest as empty would re-email every recipient."
         ) from exc
-    except OSError as exc:
-        raise RuntimeError(
-            f"Cannot read delivery manifest at {path}: {exc}"
-        ) from exc
     if not isinstance(raw, dict):
         raise RuntimeError(
             f"Delivery manifest at {path} is not a JSON object; refusing to continue."

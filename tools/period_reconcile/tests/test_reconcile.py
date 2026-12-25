@@ -22,14 +22,13 @@ def _now() -> datetime:
 class _Recorder:
     """Deterministic JobRunner that returns scripted exit codes per label."""
 
-    def __init__(self, codes: dict[str, int], default: int = EXIT_OK) -> None:
+    def __init__(self, codes: dict[str, int]) -> None:
         self._codes = codes
-        self._default = default
         self.calls: list[str] = []
 
     def __call__(self, label: str) -> int:
         self.calls.append(label)
-        return self._codes.get(label, self._default)
+        return self._codes.get(label, EXIT_OK)
 
 
 def test_up_to_date_does_nothing(tmp_path: Path) -> None:

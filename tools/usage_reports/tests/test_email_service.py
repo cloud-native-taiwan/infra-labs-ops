@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -9,7 +8,6 @@ from usage_reports.models import (
     ProjectMember,
     ProjectUsage,
     ReportData,
-    ReportPeriod,
     ResourceCost,
     ResourceKind,
 )
@@ -20,15 +18,7 @@ from usage_reports.services.email_service import (
     ResendEmailService,
     _admin_cc,
 )
-
-
-def _period() -> ReportPeriod:
-    return ReportPeriod(
-        year=2026,
-        month=5,
-        begin_utc=datetime(2026, 4, 30, 16, 0, tzinfo=timezone.utc),
-        end_utc=datetime(2026, 5, 31, 16, 0, tzinfo=timezone.utc),
-    )
+from tests.test_orchestrator import _period
 
 
 def _report(resources: tuple[ResourceCost, ...]) -> ReportData:
@@ -40,8 +30,8 @@ def _report(resources: tuple[ResourceCost, ...]) -> ReportData:
     return ReportData(period=_period(), project=project)
 
 
-def _recipient(email: str = "alice@example.com") -> ProjectMember:
-    return ProjectMember(user_id="u-1", user_name="Alice", email=email)
+def _recipient() -> ProjectMember:
+    return ProjectMember(user_id="u-1", user_name="Alice", email="alice@example.com")
 
 
 def test_admin_cc_empty() -> None:
@@ -148,7 +138,6 @@ def test_send_dry_run_skips_resend(make_config) -> None:
     config = make_config(dry_run=True)
     service = ResendEmailService(config=config)
     with patch("usage_reports.services.email_service.resend") as mock_resend:
-        mock_resend.Emails.send = MagicMock()
         service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
         mock_resend.Emails.send.assert_not_called()
 
@@ -157,8 +146,7 @@ def test_send_calls_resend_with_payload(make_config) -> None:
     config = make_config(admin_email="ops@x.com")
     service = ResendEmailService(config=config)
     with patch("usage_reports.services.email_service.resend") as mock_resend:
-        sent = MagicMock()
-        mock_resend.Emails.send = sent
+        sent = mock_resend.Emails.send
         service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
         sent.assert_called_once()
         payload = sent.call_args.args[0]

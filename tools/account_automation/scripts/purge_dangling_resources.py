@@ -93,7 +93,7 @@ def _collect_dangling(
         if pid and pid not in valid_projects:
             result[pid][rtype].append(item)
 
-    _scan(conn, result, _add, valid_projects)
+    _scan(conn, _add)
 
     if rgw is not None:
         _scan_rgw(rgw, valid_projects, result)
@@ -103,9 +103,7 @@ def _collect_dangling(
 
 def _scan(
     conn: Connection,
-    result: dict[str, dict[str, list[Any]]],
     add: Any,
-    valid_projects: frozenset[str],
 ) -> None:
     _try_collect(
         "servers",

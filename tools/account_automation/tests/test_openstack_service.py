@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, call
 
 import openstack.exceptions
 import pytest
@@ -24,8 +24,6 @@ class TestCreateUserAndProject:
     @pytest.fixture
     def new_account(self, mock_conn):
         """Configure mocks for a fresh account (no existing user/project/role)."""
-        mock_conn.identity.users.return_value = []
-        mock_conn.identity.projects.return_value = []
         mock_conn.identity.validate_user_has_project_role.return_value = False
         project = _managed_project()
         user = SimpleNamespace(id="user-1", name="alice")
@@ -84,11 +82,8 @@ class TestCreateUserAndProject:
         assert mock_conn.identity.find_role.call_count == 2
         assert mock_conn.identity.assign_project_role_to_user.call_count == 2
 
-    def test_dry_run_skips_all_create_calls(self, make_config, mock_conn, make_row):
-        config = make_config(dry_run=True)
-        with patch("account_automation.services.openstack_service.openstack") as mock_os:
-            mock_os.connect.return_value = mock_conn
-            svc = OpenStackServiceImpl(config)
+    def test_dry_run_skips_all_create_calls(self, make_service, mock_conn, make_row):
+        svc = make_service(dry_run=True)
 
         svc.create_user_and_project(make_row(), "pw")
 
@@ -152,7 +147,6 @@ class TestPurgeProjectResources:
     def test_router_without_static_routes_skips_route_clear(self, service, mock_conn):
         router = SimpleNamespace(id="r1", name="my-router", routes=[])
         mock_conn.network.routers.return_value = [router]
-        mock_conn.network.ports.return_value = []
 
         service._purge_project_resources("proj-1", "alice")
 
@@ -165,7 +159,6 @@ class TestPurgeProjectResources:
         static_route = {"destination": "0.0.0.0/0", "nexthop": "103.122.117.254"}
         router = SimpleNamespace(id="r1", name="my-router", routes=[static_route])
         mock_conn.network.routers.return_value = [router]
-        mock_conn.network.ports.return_value = []
         mock_conn.network.update_router.side_effect = [
             RuntimeError("routes update failed"),
             None,
@@ -268,9 +261,7 @@ class TestPurgeProjectResources:
 class TestDeleteUserAndProjectCallsPurge:
     def test_purge_called_before_project_deletion(self, service, mock_conn):
         project = _managed_project()
-        mock_conn.identity.users.return_value = []
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
 
         service.delete_user_and_project("alice")
 
@@ -278,11 +269,8 @@ class TestDeleteUserAndProjectCallsPurge:
             project, ignore_missing=False,
         )
 
-    def test_dry_run_skips_purge(self, make_config, mock_conn):
-        config = make_config(dry_run=True)
-        with patch("account_automation.services.openstack_service.openstack") as mock_os:
-            mock_os.connect.return_value = mock_conn
-            svc = OpenStackServiceImpl(config)
+    def test_dry_run_skips_purge(self, make_service, mock_conn):
+        svc = make_service(dry_run=True)
 
         svc.delete_user_and_project("alice")
 
@@ -298,10 +286,6 @@ class TestSafeUserDeletion:
     @pytest.fixture()
     def alice_project(self):
         return _managed_project()
-
-    @pytest.fixture(autouse=True)
-    def _no_group(self, mock_conn):
-        mock_conn.identity.groups.return_value = []
 
     def test_user_deleted_when_no_other_project_roles(
         self, service, mock_conn, alice_user, alice_project,
@@ -353,7 +337,6 @@ class TestSafeUserDeletion:
     def test_user_absent_skips_deletion(
         self, service, mock_conn, alice_project, caplog,
     ):
-        mock_conn.identity.users.return_value = []
         mock_conn.identity.projects.return_value = [alice_project]
 
         with caplog.at_level(logging.INFO):
@@ -456,7 +439,6 @@ class TestPreviewDeleteUserHasOtherRoles:
         )
         mock_conn.identity.users.return_value = [user]
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
         mock_conn.identity.role_assignments.return_value = [other_assignment]
 
         result = service.preview_delete("alice")
@@ -471,7 +453,6 @@ class TestPreviewDeleteUserHasOtherRoles:
         )
         mock_conn.identity.users.return_value = [user]
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
         mock_conn.identity.role_assignments.return_value = [target_assignment]
 
         result = service.preview_delete("alice")
@@ -480,9 +461,7 @@ class TestPreviewDeleteUserHasOtherRoles:
 
     def test_false_when_user_not_found(self, service, mock_conn):
         project = _managed_project()
-        mock_conn.identity.users.return_value = []
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
 
         result = service.preview_delete("alice")
 
@@ -569,7 +548,6 @@ class TestRgwPreview:
         project = _managed_project()
         mock_conn.identity.users.return_value = [user]
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
         mock_conn.identity.role_assignments.return_value = []
 
         result = service.preview_delete("alice")
@@ -583,7 +561,6 @@ class TestRgwPreview:
         project = _managed_project()
         mock_conn.identity.users.return_value = [user]
         mock_conn.identity.projects.return_value = [project]
-        mock_conn.identity.groups.return_value = []
         mock_conn.identity.role_assignments.return_value = []
 
         result = service.preview_delete("alice")
@@ -592,18 +569,14 @@ class TestRgwPreview:
 
 
 class TestConnectTimeout:
-    def test_fills_default_timeout_when_clouds_yaml_sets_none(self, make_config, mock_conn):
+    def test_fills_default_timeout_when_clouds_yaml_sets_none(self, make_service, mock_conn):
         mock_conn.session.timeout = None
-        with patch("account_automation.services.openstack_service.openstack") as mock_os:
-            mock_os.connect.return_value = mock_conn
-            OpenStackServiceImpl(make_config())
+        make_service()
 
         assert mock_conn.session.timeout == OPENSTACK_API_TIMEOUT_SECONDS
 
-    def test_keeps_api_timeout_from_clouds_yaml(self, make_config, mock_conn):
+    def test_keeps_api_timeout_from_clouds_yaml(self, make_service, mock_conn):
         mock_conn.session.timeout = 30.0
-        with patch("account_automation.services.openstack_service.openstack") as mock_os:
-            mock_os.connect.return_value = mock_conn
-            OpenStackServiceImpl(make_config())
+        make_service()
 
         assert mock_conn.session.timeout == 30.0

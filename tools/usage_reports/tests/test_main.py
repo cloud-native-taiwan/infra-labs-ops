@@ -3,21 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-import pytest
-
 from usage_reports import main as main_module
-
-
-def _patched_period(year: int, month: int):
-    """Stable period stub so tests don't depend on real TZ libs."""
-    from usage_reports.models import ReportPeriod
-
-    return ReportPeriod(
-        year=year,
-        month=month,
-        begin_utc=datetime(year, month, 1, tzinfo=timezone.utc),
-        end_utc=datetime(year, month + 1 if month < 12 else 1, 1, tzinfo=timezone.utc),
-    )
 
 
 def test_resolve_period_uses_arg() -> None:
@@ -37,9 +23,7 @@ def test_resolve_period_defaults_to_previous_month() -> None:
     assert (p.year, p.month) == (2026, 4)
 
 
-def test_parse_args_inserts_generate_when_first_token_is_flag(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_parse_args_inserts_generate_when_first_token_is_flag() -> None:
     args = main_module._parse_args(["--dry-run", "--month", "2026-05"])
     assert args.dry_run is True
     assert args.month == "2026-05"
@@ -77,12 +61,7 @@ def test_parse_args_no_args_uses_generate() -> None:
     assert args.func is not None
 
 
-def test_main_generate_dispatches(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("INFRA_LABS_RESEND_API_KEY", "re_test")
-    monkeypatch.setenv("INFRA_LABS_RESEND_FROM_EMAIL", "x@y.com")
-
+def test_main_generate_dispatches() -> None:
     with patch("usage_reports.main.run_report", return_value=0) as mock_run:
         rc = main_module.main(["generate", "--dry-run", "--month", "2026-05"])
     assert rc == 0

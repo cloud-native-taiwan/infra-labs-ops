@@ -40,7 +40,6 @@ class OpenStackService(Protocol):
 
 class OpenStackServiceImpl:
     def __init__(self, config: AppConfig, connection: Connection | None = None) -> None:
-        self._config = config
         self._conn: Connection = connection or openstack.connect(cloud=config.openstack_cloud)
 
     # openstacksdk ships no usable stubs for its service proxies: `identity`
@@ -127,7 +126,6 @@ class OpenStackServiceImpl:
             unresolved_user_ids=tuple(unresolved),
         )
 
-    @STANDARD_RETRY
     def get_project_name(self, project_id: str) -> str:
         try:
             project = self._identity.get_project(project_id)
@@ -232,10 +230,7 @@ class OpenStackServiceImpl:
 
 def _user_id_from_assignment(assignment: Any) -> str | None:
     user = getattr(assignment, "user", None)
-    if isinstance(user, dict):
-        uid = user.get("id")
-    else:
-        uid = getattr(user, "id", None) if user else None
+    uid = user.get("id") if user else None
     return str(uid) if uid else None
 
 

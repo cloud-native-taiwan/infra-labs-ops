@@ -24,7 +24,7 @@ def test_writes_json_payload(tmp_path: Path) -> None:
 def test_output_is_sorted_and_indented(tmp_path: Path) -> None:
     path = tmp_path / "out.json"
     atomic_write_json(path, {"b": 2, "a": 1}, tmp_prefix=".test-")
-    # sort_keys + indent=2 by default so the file is stable and diff-friendly.
+    # sort_keys + indent=2 so the file is stable and diff-friendly.
     assert path.read_text(encoding="utf-8") == '{\n  "a": 1,\n  "b": 2\n}'
 
 

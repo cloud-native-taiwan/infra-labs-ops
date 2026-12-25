@@ -327,8 +327,7 @@ src/account_automation/
 ├── repositories/
 │   ├── base.py          # SheetRepository protocol
 │   ├── google_sheets.py # Google Sheets via gspread
-│   ├── _sheet_mapping.py # Column parsing and serialization
-│   └── csv_repository.py
+│   └── _sheet_mapping.py # Column parsing and serialization
 ├── services/
 │   ├── keystone_accounts.py  # Domain-scoped name lookups, ownership tag, refusal of unmanaged accounts
 │   ├── openstack_service.py  # User/project/group/quota management, resource inventory, deletion preview, resource purge (including RGW buckets and implicit-tenant users), cross-project safe deletion

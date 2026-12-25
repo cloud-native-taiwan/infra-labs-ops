@@ -69,8 +69,6 @@ def load_watermark(path: str, job: str) -> Watermark:
             "Inspect/repair the file -- treating it as empty could re-run or "
             "skip closed periods."
         ) from exc
-    except OSError as exc:
-        raise RuntimeError(f"Cannot read watermark at {path}: {exc}") from exc
 
     if not isinstance(raw, dict):
         raise RuntimeError(f"Watermark at {path} is not a JSON object.")

@@ -5,35 +5,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from account_automation.models import InvalidRow, RowUpdate, Status
+from account_automation.models import InvalidRow, RowUpdate, SheetRow, Status
 from account_automation.repositories.google_sheets import (
     GOOGLE_API_TIMEOUT_SECONDS,
     GoogleSheetsRepository,
 )
 
 
-def test_google_sheets_repository_reads_rows(make_config, mocker) -> None:
-    worksheet = Mock()
-    worksheet.row_values.return_value = [
-        "時間戳記",
-        "使用者條款",
-        "姓名",
-        "使用者名稱",
-        "Email",
-        "使用用途",
-        "使用時間",
-        "使用條件",
-        "使用條件補充說明",
-        "vCPU 數量",
-        "記憶體 (GB)",
-        "儲存空間 (GB)",
-        "其餘設備",
-        "如何得知 CNTUG Infra Labs 資訊？",
-        "Status",
-        "ExpiryDate",
-        "ExpiryEmailSentAt",
-        "DeletePreviewSentAt",
-    ]
+def test_google_sheets_repository_reads_rows(make_config, mock_gspread) -> None:
+    service_account, worksheet = mock_gspread
     worksheet.get_all_records.return_value = [
         {
             "時間戳記": "2026/3/25 下午 1:00:05",
@@ -56,12 +36,6 @@ def test_google_sheets_repository_reads_rows(make_config, mocker) -> None:
             "DeletePreviewSentAt": "",
         }
     ]
-    client = Mock()
-    client.open_by_key.return_value.worksheet.return_value = worksheet
-    service_account = mocker.patch(
-        "account_automation.repositories.google_sheets.gspread.service_account_from_dict",
-        return_value=client,
-    )
 
     repository = GoogleSheetsRepository(make_config())
 
@@ -70,9 +44,18 @@ def test_google_sheets_repository_reads_rows(make_config, mocker) -> None:
     service_account.assert_called_once_with(json.loads(make_config().google_service_account_json))
     assert len(rows) == 1
     assert rows[0].row_number == 2
+    assert rows[0].timestamp == "2026/3/25 下午 1:00:05"
+    assert rows[0].name == "John Doe"
+    assert rows[0].username == "johndoe"
+    assert rows[0].email == "johndoe@gmail.com"
+    assert rows[0].purpose == "test"
+    assert rows[0].duration_raw == "一個月"
     assert rows[0].status is Status.APPROVED
     assert rows[0].expiry_date == date(2026, 4, 25)
     assert rows[0].expiry_email_sent_at is None
+    assert rows[0].quota.vcpus == 1
+    assert rows[0].quota.ram_gb == 1
+    assert rows[0].quota.storage_gb == 1
     assert rows[0].quota.extras == frozenset({"Load Balancer", "GPU"})
 
 
@@ -201,18 +184,21 @@ def test_google_sheets_repository_returns_unparseable_row_as_invalid(
     _, worksheet = mock_gspread
     worksheet.get_all_records.return_value = [
         {"使用者名稱": "carol", "Status": "active", "ExpiryDate": "next week"},
+        {"使用者名稱": "dave", "Status": "active", "ExpiryDate": "2026-04-25"},
     ]
 
     rows = GoogleSheetsRepository(make_config()).read_all_rows()
 
-    assert rows == (
-        InvalidRow(
-            row_number=2,
-            username="carol",
-            status=Status.ACTIVE,
-            reason="ValueError: Invalid isoformat string: 'next week'",
-        ),
+    assert rows[0] == InvalidRow(
+        row_number=2,
+        username="carol",
+        status=Status.ACTIVE,
+        reason="ValueError: Invalid isoformat string: 'next week'",
     )
+    # A bad row must not drop or renumber the good row after it.
+    assert len(rows) == 2
+    assert isinstance(rows[1], SheetRow)
+    assert (rows[1].row_number, rows[1].username) == (3, "dave")
 
 
 def test_google_sheets_repository_sets_timeout_before_network_calls(

@@ -100,7 +100,6 @@ def reconcile(
     worst = EXIT_OK
 
     for period in missed:
-        LOGGER.info("job=%s running period=%s", job, period.label)
         code = run_period(period.label)
 
         if code == EXIT_OK:

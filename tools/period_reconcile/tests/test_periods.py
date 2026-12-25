@@ -50,13 +50,6 @@ def test_previous_monthly_period_rolls_year() -> None:
     assert prev.label == "2025-12"
 
 
-def test_is_closed_at() -> None:
-    may = monthly_period_containing(_utc(2026, 5, 15), TZ)
-    # June 1 00:00 +08:00 == May 31 16:00 UTC: May is now closed.
-    assert may.is_closed_at(_utc(2026, 5, 31, 16, 0)) is True
-    assert may.is_closed_at(_utc(2026, 5, 31, 15, 0)) is False
-
-
 def test_enumerate_no_watermark_returns_single_latest_closed() -> None:
     # Mid-June: the newest closed period is May.
     missed = enumerate_missed_periods(
@@ -130,13 +123,12 @@ def test_dst_zone_month_containment() -> None:
     assert monthly_period_containing(_utc(2026, 4, 1, 4, 0), "America/New_York").label == "2026-04"
 
 
-def test_dst_zone_closed_at_spans_offset_change() -> None:
+def test_dst_zone_month_end_spans_offset_change() -> None:
     """March 2026 in New York starts EST (-05:00) and ends EDT (-04:00);
-    is_closed_at must honour the end-of-month offset, not the start's."""
+    the period end must honour the end-of-month offset, not the start's."""
     march = monthly_period_containing(_utc(2026, 3, 15), "America/New_York")
     assert march.start == datetime(2026, 3, 1, tzinfo=march.start.tzinfo)
-    assert march.is_closed_at(_utc(2026, 4, 1, 4, 0)) is True
-    assert march.is_closed_at(_utc(2026, 4, 1, 3, 59)) is False
+    assert march.end == _utc(2026, 4, 1, 4, 0)
 
 
 def test_dst_zone_previous_month_rollover() -> None:

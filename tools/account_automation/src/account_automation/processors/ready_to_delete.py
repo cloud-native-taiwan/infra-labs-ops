@@ -31,9 +31,6 @@ def process(
     openstack: OpenStackService,
     email: EmailService,
 ) -> ProcessingResult:
-    del config
-    del email
-
     if row.status != Status.READY_TO_DELETE:
         return ProcessingResult.skip(row)
 

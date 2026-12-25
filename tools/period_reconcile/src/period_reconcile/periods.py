@@ -29,10 +29,6 @@ class Period:
     start: datetime
     end: datetime
 
-    def is_closed_at(self, now: datetime) -> bool:
-        """True once ``now`` has reached or passed this period's exclusive end."""
-        return now >= self.end
-
 
 # Label format must stay in sync with the YYYY-MM months consumed by
 # tools/usage_reports/src/usage_reports/periods.py.
@@ -83,10 +79,6 @@ def enumerate_missed_periods(
 
     current = monthly_period_containing(now, timezone)
     newest_closed = previous_monthly_period(current, timezone)
-    if not newest_closed.is_closed_at(now):
-        # Defensive: previous month is always closed, but keep the invariant
-        # explicit so a future cadence cannot leak an open period.
-        return ()
 
     if last_success_label is None:
         return (newest_closed,)

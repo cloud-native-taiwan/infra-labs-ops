@@ -123,7 +123,6 @@ def _handle_delete(args: argparse.Namespace) -> int:
             return 0
 
     openstack.log_project_resources(args.username)
-    LOGGER.info("Deleting OpenStack user and project for username=%s", args.username)
     openstack.delete_user_and_project(args.username)
     LOGGER.info("Finished deleting OpenStack user and project for username=%s", args.username)
     return 0

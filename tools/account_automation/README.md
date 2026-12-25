@@ -327,8 +327,7 @@ src/account_automation/
 ├── repositories/
 │   ├── base.py          # SheetRepository 協定
 │   ├── google_sheets.py # 透過 gspread 存取 Google Sheets
-│   ├── _sheet_mapping.py # 欄位解析與序列化
-│   └── csv_repository.py
+│   └── _sheet_mapping.py # 欄位解析與序列化
 ├── services/
 │   ├── keystone_accounts.py  # 限定 domain 的名稱查詢、所有權標籤、拒絕非腳本管理的帳號
 │   ├── openstack_service.py  # 使用者/專案/Group/配額管理、資源清單、刪除預覽（含 RGW Bucket 與 implicit-tenant 使用者）、跨專案安全刪除

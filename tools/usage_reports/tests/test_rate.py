@@ -16,14 +16,12 @@ from pathlib import Path
 import pytest
 
 RATE_PATH = Path(__file__).resolve().parent.parent / "scripts" / "rate.py"
-_ENTRYPOINT = "_process(data)"
 
 
 def _load_rate_module() -> types.ModuleType:
     source = RATE_PATH.read_text(encoding="utf-8")
-    body = "\n".join(ln for ln in source.splitlines() if not ln.startswith(_ENTRYPOINT))
+    body = "\n".join(ln for ln in source.splitlines() if not ln.startswith("_process(data)"))
     module = types.ModuleType("rate_under_test")
-    module.__file__ = str(RATE_PATH)
     exec(compile(body, str(RATE_PATH), "exec"), module.__dict__)  # noqa: S102
     return module
 

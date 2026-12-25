@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import itertools
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from usage_reports.models import ReportPeriod, ResourceKind
+from usage_reports.models import ResourceKind
 from usage_reports.services.cloudkitty_service import (
     AGGREGATE_GROUPBY,
     PER_RESOURCE_GROUPBY,
@@ -17,6 +16,7 @@ from usage_reports.services.cloudkitty_service import (
     _format_utc,
     _group_into_projects,
 )
+from tests.test_orchestrator import _period
 
 
 # CloudKitty returns the groupby keys verbatim as `columns`, plus `qty`/`rate`.
@@ -26,33 +26,15 @@ PER_RESOURCE_COLUMNS = [*PER_RESOURCE_GROUPBY, "qty", "rate"]
 AGGREGATE_COLUMNS = [*AGGREGATE_GROUPBY, "qty", "rate"]
 
 
-def _period() -> ReportPeriod:
-    return ReportPeriod(
-        year=2026,
-        month=5,
-        begin_utc=datetime(2026, 4, 30, 16, 0, tzinfo=timezone.utc),
-        end_utc=datetime(2026, 5, 31, 16, 0, tzinfo=timezone.utc),
-    )
-
-
 def _mock_response(status_code: int = 200, body: dict[str, Any] | None = None) -> MagicMock:
     resp = MagicMock()
     resp.status_code = status_code
     resp.json.return_value = body or {}
-    resp.raise_for_status = MagicMock()
     return resp
 
 
 def _empty_page() -> dict[str, Any]:
     return {"total": 0, "columns": [], "results": []}
-
-
-def _page_iter(pages: list[dict[str, Any]] | None):
-    # Cycle on the last page so STANDARD_RETRY's repeated attempts on error
-    # paths don't exhaust the iterator.
-    if pages:
-        return itertools.chain(pages[:-1], itertools.cycle([pages[-1]]))
-    return itertools.cycle([_empty_page()])
 
 
 def _build_service(
@@ -65,10 +47,9 @@ def _build_service(
     conn = MagicMock()
     session = MagicMock()
     conn.session = session
-    session.get_endpoint.return_value = "http://cloudkitty.local"
 
-    per_iter = _page_iter(per_resource_pages)
-    agg_iter = _page_iter(aggregate_pages)
+    per_iter = iter(per_resource_pages or [_empty_page()])
+    agg_iter = iter(aggregate_pages or [_empty_page()])
 
     def get(url: str, params: dict[str, Any] | None = None, timeout: float | None = None) -> MagicMock:
         if url.endswith("/v2/summary"):

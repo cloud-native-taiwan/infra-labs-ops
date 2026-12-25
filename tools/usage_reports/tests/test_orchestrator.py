@@ -66,7 +66,6 @@ def _services(
     projects: tuple[ProjectUsage, ...] = (),
     members: tuple[ProjectMember, ...] = (),
     scope_fresh: bool = True,
-    enriched_passthrough: bool = True,
     live_project_ids: tuple[str, ...] | None = None,
     scope_last_processed: dict[str, datetime | None] | None = None,
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
@@ -93,8 +92,7 @@ def _services(
         live_project_ids = tuple(scope_map.keys())
     live_set = set(live_project_ids)
     openstack.project_exists.side_effect = lambda pid: pid in live_set
-    if enriched_passthrough:
-        openstack.enrich_resource.side_effect = lambda r, index=None: r
+    openstack.enrich_resource.side_effect = lambda r, index=None: r
 
     email = MagicMock()
     return cloudkitty, openstack, email
@@ -459,15 +457,11 @@ def test_run_persists_manifest_after_each_send(make_config, tmp_path: Path) -> N
         members=members,
     )
 
-    persisted_after_alice: dict[str, str] = {}
-
-    def capture_after_alice(report, recipient, **_):
-        if recipient.email == "alice@example.com" and manifest_path.exists():
-            persisted_after_alice.update(json.loads(manifest_path.read_text()))
+    def fail_bob(report, recipient, **_):
         if recipient.email == "bob@example.com":
             raise RuntimeError("simulated crash after Alice succeeded")
 
-    email.send_cost_report.side_effect = capture_after_alice
+    email.send_cost_report.side_effect = fail_bob
 
     run(
         config=config,

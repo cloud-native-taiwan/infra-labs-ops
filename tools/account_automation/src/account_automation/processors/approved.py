@@ -16,8 +16,6 @@ def process(
     openstack: OpenStackService,
     email: EmailService,
 ) -> ProcessingResult:
-    del config
-
     if row.status != Status.APPROVED:
         return ProcessingResult.skip(row)
 
