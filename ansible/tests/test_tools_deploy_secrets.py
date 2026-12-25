@@ -78,7 +78,7 @@ def _rsync_tokens(tool: str) -> list[str]:
         "inventory_hostname": "deploy-host",
     }
     task = _task(play, "Sync tool source to deploy host")
-    return shlex.split(_render(task["ansible.builtin.shell"], variables))
+    return shlex.split(_render(task["ansible.builtin.command"], variables))
 
 
 def _excludes(tokens: list[str]) -> set[str]:

@@ -33,8 +33,9 @@
     # secrets/ and .env exist only on the remote (copied below from
     # local_secrets_dir); excluding them keeps --delete from removing them on
     # every run. Never add --delete-excluded.
-    - name: Sync tool source to deploy host
-      ansible.builtin.shell: >-
+    # Not the synchronize module: it adds its own rsync flags.
+    - name: Sync tool source to deploy host  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
         rsync -azi --delete
         --rsync-path="sudo rsync"
         --exclude=.venv

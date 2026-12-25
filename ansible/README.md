@@ -15,7 +15,7 @@
 | [`host_vars/`](host_vars) | 各主機變數（`node_num`、`interface1/2`、GRUB list 等） |
 | [`playbooks/`](playbooks) | 所有 playbook（見下方清單） |
 | [`roles/`](roles) | Ansible role 集合（見下方清單） |
-| [`scripts/`](scripts) | `validate.sh`（yamllint / ansible-lint / syntax check / inventory 驗證 / template 渲染） |
+| [`scripts/`](scripts) | `validate.sh`（yamllint / 所有 playbook 的 ansible-lint / inventory 驗證 / template 渲染 / `tests/` 內所有測試（需要 `promtool`）/ 各工具的 pytest 與 ruff） |
 | [`tests/`](tests) | inventory 與 template 的 Python 測試 |
 | `collections/` | 鎖定版本的 Ansible collection |
 | `private/` | 機敏檔案（`authorized_keys`、`passwd.client`、`tools/<name>/`），**不納入 git** |

@@ -23,8 +23,10 @@ If you just want to validate the repo (no host access), the SSH and vault passwo
 git clone <repo-url>
 cd infra-labs-ops
 python3 -m venv .venv
-.venv/bin/pip install ansible-core ansible-lint yamllint jinja2 pyyaml
+.venv/bin/pip install ansible-core ansible-lint yamllint jinja2 pyyaml pytest jmespath
 ```
+
+`validate.sh` also needs `promtool` on `PATH` for the alert rule tests (macOS: `brew install prometheus`); it stops at once without it.
 
 > Why `.venv/`: `ansible/scripts/validate.sh` looks for `./.venv/bin/python`. Other locations work but need path tweaks.
 
@@ -65,7 +67,7 @@ Only needed if you intend to drive Kolla-Ansible. Plain `ansible/playbooks/*` ru
 ./ansible/scripts/validate.sh
 ```
 
-Expected result: `yamllint`, `ansible-lint`, playbook syntax, inventory target, and template render all green. Any red output -> see [troubleshooting.en.md](troubleshooting.en.md#step-4-validatesh-fails).
+Expected result: `yamllint`, `ansible-lint` on every playbook, inventory target, template render, every test in `ansible/tests/`, and pytest and `ruff` for each tool in `tools/` all green. Any red output -> see [troubleshooting.en.md](troubleshooting.en.md#step-4-validatesh-fails).
 
 > This step **does not touch any host**. A failure means the repo or your local environment is misconfigured.
 

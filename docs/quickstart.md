@@ -23,8 +23,10 @@
 git clone <repo-url>
 cd infra-labs-ops
 python3 -m venv .venv
-.venv/bin/pip install ansible-core ansible-lint yamllint jinja2 pyyaml
+.venv/bin/pip install ansible-core ansible-lint yamllint jinja2 pyyaml pytest jmespath
 ```
+
+`validate.sh` 還需要 `PATH` 上有 `promtool` 才能執行告警規則測試（macOS：`brew install prometheus`）；找不到時會立即停止。
 
 > 為什麼用 `.venv/`：repo 預設的 `ansible/scripts/validate.sh` 會找 `./.venv/bin/python`。其他位置可運作但需要自行調整路徑。
 
@@ -66,7 +68,7 @@ chmod 600 kolla/ansible_vault_pass
 ./ansible/scripts/validate.sh
 ```
 
-正常結果：`yamllint`、`ansible-lint`、playbook syntax、inventory target、template render 全綠。任何紅字請對照 [troubleshooting.md](troubleshooting.md#step-4-validatesh-失敗)。
+正常結果：`yamllint`、所有 playbook 的 `ansible-lint`、inventory target、template render、`ansible/tests/` 內所有測試，以及 `tools/` 各工具的 pytest 與 `ruff` 全綠。任何紅字請對照 [troubleshooting.md](troubleshooting.md#step-4-validatesh-失敗)。
 
 > 這一步**不需要**碰任何主機。失敗代表 repo 本身或本地環境有問題。
 

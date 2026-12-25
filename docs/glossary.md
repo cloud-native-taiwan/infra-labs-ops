@@ -96,7 +96,7 @@
 | `private/` | repo 內機敏檔案目錄，已 `.gitignore` |
 | `host_vars/<host>.yml` | 各主機獨立變數（`node_num`、interface 名稱、GRUB 清單等） |
 | `group_vars/all.yml` | 跨 group 的共用預設值 |
-| `validate.sh` | 本地靜態驗證（yamllint、ansible-lint、syntax、inventory、template） |
+| `validate.sh` | 本地靜態驗證（yamllint、ansible-lint、inventory、template、`ansible/tests/` 內的測試，以及各工具的 pytest 與 ruff） |
 
 ## 工具與容器
 

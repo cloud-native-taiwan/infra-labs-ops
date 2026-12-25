@@ -5,7 +5,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${ROOT_DIR}/.." && pwd)"
 VENV_BIN="${REPO_ROOT}/.venv/bin"
 
-PLAYBOOKS=(playbooks/bootstrap.yml playbooks/bbr.yml playbooks/exporter.yml playbooks/gpu-monitor.yml playbooks/pci-pass.yml playbooks/swap.yml playbooks/upgrade.yml playbooks/reboot.yml playbooks/cluster-shutdown.yml playbooks/cluster-startup.yml playbooks/health-check.yml playbooks/apply-tuning.yml playbooks/verify-tuning.yml playbooks/setup-mariadb-backup.yml playbooks/setup-cert-renewal.yml playbooks/deploy-haproxy.yml playbooks/ceph-audit.yml playbooks/ceph-apply.yml playbooks/ceph-verify.yml)
+# tests/test_prometheus_rules.py skips its promtool cases when it is missing.
+if ! command -v promtool >/dev/null; then
+  echo "validate.sh: promtool not found on PATH; install Prometheus tooling (macOS: brew install prometheus)" >&2
+  exit 1
+fi
 
 mkdir -p "${REPO_ROOT}/.ansible/tmp"
 mkdir -p "${REPO_ROOT}/.cache"
@@ -24,19 +28,10 @@ if [ ! -d "${ROOT_DIR}/collections/ansible_collections/community/docker" ]; then
 fi
 
 "${VENV_BIN}/yamllint" .
-"${VENV_BIN}/ansible-lint" "${PLAYBOOKS[@]}"
+"${VENV_BIN}/ansible-lint" playbooks/*.y*ml
 "${VENV_BIN}/python" scripts/validate_inventory.py
 "${VENV_BIN}/python" scripts/render_templates.py
-"${VENV_BIN}/python" -m pytest \
-  tests/test_ceph_schema.py \
-  tests/test_ceph_audit_logic.py \
-  tests/test_health_gate.py \
-  tests/test_network_rollout.py \
-  tests/test_reboot_gate.py \
-  tests/test_cluster_power.py \
-  tests/test_haproxy_render.py \
-  tests/test_mariadb_backup_units.py \
-  tests/test_kolla_structure.py -v
+"${VENV_BIN}/python" -m pytest tests -v
 
 for tool_dir in "${REPO_ROOT}"/tools/*/; do
   [ -f "${tool_dir}/pyproject.toml" ] || continue
