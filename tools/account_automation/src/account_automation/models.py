@@ -92,11 +92,13 @@ class RowUpdate:
     # serializer cannot otherwise write an empty value). Renewal uses this to
     # re-arm the warning cycle.
     clear_expiry_email_sent_at: bool = False
+    # Same for DeletePreviewSentAt. Set by the orchestrator, not by processors.
+    clear_delete_preview_sent_at: bool = False
 
 
 @dataclass(frozen=True)
 class ProcessingResult:
-    row: SheetRow
+    row: "SheetRow | InvalidRow"
     update: RowUpdate | None
     success: bool
     message: str
@@ -106,7 +108,7 @@ class ProcessingResult:
         return cls(row=row, update=None, success=True, message="")
 
     @classmethod
-    def failure(cls, row: SheetRow, message: str) -> "ProcessingResult":
+    def failure(cls, row: "SheetRow | InvalidRow", message: str) -> "ProcessingResult":
         return cls(row=row, update=None, success=False, message=message)
 
 
@@ -116,14 +118,16 @@ class InvalidRow:
 
     Repositories return one in place of a SheetRow when a cell cannot be
     parsed; the orchestrator also builds one for a row that fails validation.
-    It carries only what is needed to gate and report it, so it cannot be
-    handed to a processor by mistake.
+    It carries only what is needed to gate and report it and to clear a stale
+    delete preview, so it cannot be handed to a processor by mistake.
     """
 
     row_number: int
     username: str
     status: Status | None
     reason: str
+    # The DeletePreviewSentAt cell is not empty (it may still not hold a date).
+    has_delete_preview: bool = False
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -14,6 +14,19 @@ from account_automation.models import (
     Status,
 )
 from account_automation.orchestrator import run
+from account_automation.repositories._sheet_mapping import (
+    parse_record,
+    parse_sheet_row,
+    serialize_row_update,
+)
+
+SHEET_ROW = {
+    "使用者名稱": "test_user",
+    "Email": "test@example.com",
+    "使用時間": "一個月",
+    "vCPU 數量": "2",
+    "ExpiryDate": "2026-03-25",
+}
 
 
 class FakeRepo:
@@ -292,6 +305,25 @@ def test_run_logs_redacted_reason_when_processor_raises(
     assert "hunter2secret" not in err
 
 
+def test_run_logs_sanitized_reason_when_processor_returns_failure(
+    make_row, make_config, mocker, production_logging
+) -> None:
+    row = make_row(row_number=7, username="alice", status=Status.READY_TO_DELETE)
+    failure = ProcessingResult.failure(row, "volumes remain near gAAAAABnotarealtoken1234567890")
+    mocker.patch(
+        "account_automation.orchestrator.registry.get_processor",
+        return_value=MagicMock(return_value=failure),
+    )
+
+    run(make_config(), FakeRepo((row,)), MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    err = production_logging.getvalue()
+    assert "[ERROR]" in err
+    assert "row_number=7 username=alice" in err
+    assert "error=volumes remain near [REDACTED]" in err
+    assert "notarealtoken" not in err
+
+
 def test_run_logs_redacted_reason_without_traceback_when_write_fails(
     make_row, make_config, mocker, production_logging
 ) -> None:
@@ -319,3 +351,272 @@ def test_run_logs_redacted_reason_without_traceback_when_write_fails(
     assert "not-a-real-token" not in err
     # One line per row failure, not a traceback.
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_update"),
+    [
+        # Typed by hand to cancel a deletion; expired has no processor.
+        ({"status": Status.EXPIRED}, None),
+        ({"status": Status.EXPIRING, "expiry_email_sent_at": date(2026, 3, 20)}, None),
+        ({"status": Status.ACTIVE, "expiry_date": date(2026, 5, 15)}, None),
+        (
+            {"status": Status.ACTIVE, "expiry_date": date(2026, 4, 1)},
+            RowUpdate(
+                row_number=2, status=Status.EXPIRING, expiry_email_sent_at=date(2026, 3, 25)
+            ),
+        ),
+        (
+            {
+                "status": Status.ACTIVE,
+                "expiry_date": date(2026, 4, 1),
+                "expiry_email_sent_at": date(2026, 3, 20),
+            },
+            RowUpdate(row_number=2, status=Status.EXPIRING),
+        ),
+        (
+            {"status": Status.APPROVED},
+            RowUpdate(row_number=2, status=Status.ACTIVE, expiry_date=date(2026, 4, 25)),
+        ),
+    ],
+)
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_run_clears_stale_delete_preview(
+    make_row,
+    make_config,
+    overrides: dict[str, object],
+    expected_update: RowUpdate | None,
+    dry_run: bool,
+) -> None:
+    row = make_row(delete_preview_sent_at=date(2026, 3, 1), **overrides)
+    repo = FakeRepo((row,))
+    openstack = MagicMock()
+    openstack.account_exists.return_value = False
+
+    outcome = run(
+        make_config(dry_run=dry_run), repo, openstack, MagicMock(), today=date(2026, 3, 25)
+    )
+
+    # The clear alone is not a processed row, so expired has no result.
+    assert outcome.results == (
+        ()
+        if row.status == Status.EXPIRED
+        else (ProcessingResult(row=row, update=expected_update, success=True, message=""),)
+    )
+    clear = RowUpdate(row_number=2, clear_delete_preview_sent_at=True)
+    expected_writes = [clear] if expected_update is None else [clear, expected_update]
+    assert repo.writes == ([] if dry_run else expected_writes)
+
+
+@pytest.mark.parametrize(
+    "status", [Status.PENDING_DELETE, Status.READY_TO_DELETE, Status.DELETED]
+)
+def test_run_keeps_delete_preview_date_in_the_deletion_flow(
+    make_row, make_config, status: Status
+) -> None:
+    row = make_row(status=status, delete_preview_sent_at=date(2026, 3, 24))
+    repo = FakeRepo((row,))
+
+    run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    assert repo.writes == []
+
+
+def test_run_keeps_delete_preview_date_when_the_purge_completes(make_row, make_config) -> None:
+    row = make_row(status=Status.READY_TO_DELETE, delete_preview_sent_at=date(2026, 3, 1))
+    repo = FakeRepo((row,))
+
+    run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    assert repo.writes == [RowUpdate(row_number=2, status=Status.DELETED)]
+
+
+@pytest.mark.parametrize("write_fails", [False, True])
+@pytest.mark.parametrize("raises", [False, True])
+def test_run_clears_stale_delete_preview_of_a_failed_row(
+    make_row, make_config, mocker, production_logging, raises: bool, write_fails: bool
+) -> None:
+    row = make_row(status=Status.EXPIRING, delete_preview_sent_at=date(2026, 3, 1))
+    failure = ProcessingResult.failure(row, "keystone down")
+    processor = MagicMock(
+        return_value=failure, side_effect=RuntimeError("keystone down") if raises else None
+    )
+    mocker.patch(
+        "account_automation.orchestrator.registry.get_processor", return_value=processor
+    )
+    repo = MagicMock()
+    repo.read_all_rows.return_value = (row,)
+    repo.write_row_update.side_effect = RuntimeError("sheet down") if write_fails else None
+
+    outcome = run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    repo.write_row_update.assert_called_once_with(
+        RowUpdate(row_number=2, clear_delete_preview_sent_at=True)
+    )
+    # Exactly one failure either way; a failed clear keeps the processor from running.
+    assert processor.call_count == (0 if write_fails else 1)
+    assert outcome.results == (
+        ProcessingResult.failure(row, "Sheet write failed: sheet down") if write_fails else failure,
+    )
+    assert ("sheet down" in production_logging.getvalue()) is write_fails
+
+
+def test_run_reports_a_failed_clear_on_a_row_without_processor(make_row, make_config) -> None:
+    row = make_row(status=Status.EXPIRED, delete_preview_sent_at=date(2026, 3, 1))
+    repo = MagicMock()
+    repo.read_all_rows.return_value = (row,)
+    repo.write_row_update.side_effect = RuntimeError("sheet down")
+
+    outcome = run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    assert outcome.results == (
+        ProcessingResult.failure(row, "Sheet write failed: sheet down"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("cells", "reported"),
+    [
+        ({"Status": "active", "Email": "nope"}, 1),
+        ({"Status": "active", "vCPU 數量": "8 cores"}, 1),
+        ({"Status": "active", "DeletePreviewSentAt": "last week"}, 1),
+        # No processor, so never reported as invalid.
+        ({"Status": "expired", "Email": "nope"}, 0),
+        ({"Status": "expired", "vCPU 數量": "8 cores"}, 0),
+        ({"Status": ""}, 0),
+        ({"Status": "", "vCPU 數量": "8 cores"}, 0),
+        ({"Status": "rejected"}, 0),
+        ({"Status": "rejected", "vCPU 數量": "8 cores"}, 0),
+    ],
+)
+@pytest.mark.parametrize("mode", ["normal", "dry-run", "write-fails"])
+def test_run_clears_stale_delete_preview_of_rows_it_does_not_process(
+    make_config, cells: dict[str, str], reported: int, mode: str
+) -> None:
+    row = parse_record({**SHEET_ROW, "DeletePreviewSentAt": "2026-03-01", **cells}, row_number=2)
+    repo = MagicMock()
+    repo.read_all_rows.return_value = (row,)
+    repo.write_row_update.side_effect = RuntimeError("sheet down") if mode == "write-fails" else None
+    openstack = MagicMock()
+    email = MagicMock()
+
+    outcome = run(
+        make_config(dry_run=mode == "dry-run"), repo, openstack, email, today=date(2026, 3, 25)
+    )
+
+    clear = RowUpdate(row_number=2, clear_delete_preview_sent_at=True)
+    assert repo.write_row_update.call_args_list == ([] if mode == "dry-run" else [call(clear)])
+    assert len(outcome.invalid) == reported
+    # Only a failed clear counts; a successful one is not a processed row.
+    assert outcome.results == (
+        (ProcessingResult.failure(row, "Sheet write failed: sheet down"),)
+        if mode == "write-fails"
+        else ()
+    )
+    assert openstack.mock_calls == email.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    ("status", "reported"), [("pending_delete", 1), ("ready_to_delete", 1), ("deleted", 0)]
+)
+def test_run_keeps_delete_preview_date_of_an_invalid_row_in_the_deletion_flow(
+    make_config, status: str, reported: int
+) -> None:
+    row = parse_record(
+        {**SHEET_ROW, "Status": status, "vCPU 數量": "8 cores", "DeletePreviewSentAt": "2026-03-01"},
+        row_number=2,
+    )
+    repo = FakeRepo((row,))
+
+    outcome = run(make_config(), repo, MagicMock(), MagicMock(), today=date(2026, 3, 25))
+
+    assert repo.writes == []
+    assert len(outcome.invalid) == reported
+
+
+@pytest.mark.parametrize(
+    "cancelled_with",
+    [
+        {"Status": "active", "vCPU 數量": "8 cores"},
+        {"Status": "expired", "Email": "nope"},
+        {"Status": ""},
+        {"Status": "keep"},
+    ],
+)
+def test_deletion_cancelled_on_an_unprocessed_row_needs_a_new_aged_preview(
+    make_config, cancelled_with: dict[str, str]
+) -> None:
+    config = make_config(admin_email="admin@example.com")
+    openstack = MagicMock()
+    email = MagicMock()
+    sheet = dict(SHEET_ROW)
+
+    def run_pass(today: date, **cells: str) -> None:
+        sheet.update(cells)
+        repo = FakeRepo((parse_record(sheet, row_number=2),))
+        run(config, repo, openstack, email, today=today)
+        for update in repo.writes:
+            sheet.update(serialize_row_update(update))
+
+    run_pass(date(2026, 3, 25), Status="pending_delete")
+    assert sheet["DeletePreviewSentAt"] == "2026-03-25"
+    run_pass(date(2026, 3, 26), **cancelled_with)
+    assert sheet["DeletePreviewSentAt"] == ""
+
+    # Resumed straight at ready_to_delete, with the bad cells fixed.
+    run_pass(date(2026, 9, 1), **{**SHEET_ROW, "Status": "ready_to_delete"})
+    openstack.delete_user_and_project.assert_not_called()
+
+    run_pass(date(2026, 9, 2), Status="pending_delete")
+    assert email.send_delete_preview_email.call_count == 2
+    run_pass(date(2026, 9, 5), Status="ready_to_delete")
+    openstack.delete_user_and_project.assert_not_called()
+    run_pass(date(2026, 9, 6), Status="ready_to_delete")
+    openstack.delete_user_and_project.assert_called_once_with("test_user")
+
+
+@pytest.mark.parametrize(
+    ("cancelled_with", "status_after"),
+    [("renewal", "active"), ("expired", "expired"), ("expiring", "expiring")],
+)
+def test_cancelled_deletion_needs_a_new_aged_preview(
+    make_config, cancelled_with: str, status_after: str
+) -> None:
+    config = make_config(admin_email="admin@example.com")
+    openstack = MagicMock()
+    email = MagicMock()
+    # The sheet round-trip matters: cancelling must blank the stored date.
+    sheet = {
+        "使用者名稱": "test_user",
+        "Email": "test@example.com",
+        "使用時間": "一個月",
+        "Status": "pending_delete",
+        "ExpiryDate": "2026-03-25",
+        "ExpiryEmailSentAt": "2026-03-11",
+    }
+
+    def run_pass(today: date, status: str) -> None:
+        sheet["Status"] = status
+        repo = FakeRepo((parse_sheet_row(sheet, row_number=2),))
+        outcome = run(config, repo, openstack, email, today=today)
+        # expired has no processor, so clearing its date is not a processed row.
+        expected = [] if status == "expired" else [True]
+        assert [result.success for result in outcome.results] == expected
+        for update in repo.writes:
+            sheet.update(serialize_row_update(update))
+
+    run_pass(date(2026, 3, 25), "pending_delete")
+    assert sheet["DeletePreviewSentAt"] == "2026-03-25"
+    run_pass(date(2026, 3, 26), cancelled_with)
+    assert sheet["Status"] == status_after
+    assert sheet["DeletePreviewSentAt"] == ""
+
+    run_pass(date(2026, 9, 1), "pending_delete")
+    assert email.send_delete_preview_email.call_count == 2
+    assert sheet["DeletePreviewSentAt"] == "2026-09-01"
+
+    run_pass(date(2026, 9, 4), "ready_to_delete")
+    openstack.delete_user_and_project.assert_not_called()
+    run_pass(date(2026, 9, 5), "ready_to_delete")
+    openstack.delete_user_and_project.assert_called_once_with("test_user")
+    assert sheet["Status"] == "deleted"

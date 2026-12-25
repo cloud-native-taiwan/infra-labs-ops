@@ -54,7 +54,9 @@ def test_process_ready_to_delete_returns_failure_on_openstack_error(
 
 
 def test_process_ready_to_delete_skips_wrong_status(make_row, make_config) -> None:
-    row = make_row(status=Status.PENDING_DELETE)
+    row = make_row(
+        status=Status.PENDING_DELETE, delete_preview_sent_at=OLD_ENOUGH_PREVIEW
+    )
     config = make_config()
     openstack = MagicMock()
     email = MagicMock()
@@ -121,8 +123,10 @@ def test_process_ready_to_delete_refuses_when_preview_too_fresh(
 def test_process_ready_to_delete_refuses_one_day_below_min_age(
     make_row, make_config
 ) -> None:
-    preview_sent = TODAY - timedelta(days=ready_to_delete.MIN_PREVIEW_AGE_DAYS - 1)
-    row = make_row(status=Status.READY_TO_DELETE, delete_preview_sent_at=preview_sent)
+    # Literal dates pin the 4-day floor itself: 3 days old on TODAY.
+    row = make_row(
+        status=Status.READY_TO_DELETE, delete_preview_sent_at=date(2026, 3, 22)
+    )
     config = make_config()
     openstack = MagicMock()
     email = MagicMock()
@@ -157,8 +161,10 @@ def test_process_ready_to_delete_refuses_future_dated_preview(
 def test_process_ready_to_delete_proceeds_when_preview_exactly_min_age(
     make_row, make_config
 ) -> None:
-    preview_sent = TODAY - timedelta(days=ready_to_delete.MIN_PREVIEW_AGE_DAYS)
-    row = make_row(status=Status.READY_TO_DELETE, delete_preview_sent_at=preview_sent)
+    # 4 days old on TODAY.
+    row = make_row(
+        status=Status.READY_TO_DELETE, delete_preview_sent_at=date(2026, 3, 21)
+    )
     config = make_config()
     openstack = MagicMock()
     email = MagicMock()

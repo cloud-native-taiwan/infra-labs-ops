@@ -182,6 +182,7 @@ def test_handle_delete_requires_force_when_stdin_is_not_tty(
     make_config,
     monkeypatch: pytest.MonkeyPatch,
     mocker,
+    run_lock,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = make_config()
@@ -189,7 +190,6 @@ def test_handle_delete_requires_force_when_stdin_is_not_tty(
     mocker.patch("account_automation.main.configure_logging")
     openstack = mocker.Mock()
     mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
     monkeypatch.setattr(main_module.sys, "stdin", SimpleNamespace(isatty=lambda: False))
 
     result = main_module._handle_delete(
@@ -197,6 +197,7 @@ def test_handle_delete_requires_force_when_stdin_is_not_tty(
     )
 
     assert result == 1
+    run_lock.assert_not_called()
     load_config.assert_called_once_with(require_all=False)
     openstack.preview_delete.assert_not_called()
     openstack.delete_user_and_project.assert_not_called()
@@ -207,6 +208,7 @@ def test_handle_delete_previews_and_confirms_before_deleting(
     make_config,
     monkeypatch: pytest.MonkeyPatch,
     mocker,
+    run_lock,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = make_config()
@@ -225,7 +227,6 @@ def test_handle_delete_previews_and_confirms_before_deleting(
     openstack = mocker.Mock()
     openstack.preview_delete.return_value = preview
     mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
     mocker.patch("builtins.input", return_value="y")
     monkeypatch.setattr(main_module.sys, "stdin", SimpleNamespace(isatty=lambda: True))
 
@@ -234,6 +235,7 @@ def test_handle_delete_previews_and_confirms_before_deleting(
     )
 
     assert result == 0
+    run_lock.assert_not_called()
     openstack.preview_delete.assert_called_once_with("alice")
     openstack.delete_user_and_project.assert_called_once_with("alice")
     output = capsys.readouterr().out
@@ -242,19 +244,46 @@ def test_handle_delete_previews_and_confirms_before_deleting(
     assert "Volumes: 1" in output
 
 
-def test_handle_delete_force_skips_preview(make_config, mocker) -> None:
+def test_handle_delete_declined_confirmation_deletes_nothing(
+    make_config, monkeypatch: pytest.MonkeyPatch, mocker
+) -> None:
+    mocker.patch("account_automation.main.load_config", return_value=make_config())
+    mocker.patch("account_automation.main.configure_logging")
+    openstack = mocker.Mock()
+    openstack.preview_delete.return_value = DeletePreview(
+        username="alice", user_found=True, project_found=True
+    )
+    mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
+    # Just pressing Enter must take the default, which is No.
+    mocker.patch("builtins.input", return_value="")
+    monkeypatch.setattr(main_module.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    result = main_module._handle_delete(
+        SimpleNamespace(username="alice", dry_run=False, force=False)
+    )
+
+    assert result == 0
+    openstack.preview_delete.assert_called_once_with("alice")
+    openstack.delete_user_and_project.assert_not_called()
+
+
+def test_handle_delete_force_skips_preview(make_config, mocker, run_lock) -> None:
     config = make_config()
     mocker.patch("account_automation.main.load_config", return_value=config)
     mocker.patch("account_automation.main.configure_logging")
     openstack = mocker.Mock()
-    mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
+    service_cls = mocker.patch(
+        "account_automation.main.OpenStackServiceImpl", return_value=openstack
+    )
 
     result = main_module._handle_delete(
         SimpleNamespace(username="alice", dry_run=True, force=True)
     )
 
     assert result == 0
+    # The service is what honours dry run, so the flag must reach its config.
+    assert service_cls.call_args.args[0].dry_run is True
+    run_lock.assert_not_called()
     openstack.preview_delete.assert_not_called()
     openstack.delete_user_and_project.assert_called_once_with("alice")
 
@@ -262,6 +291,7 @@ def test_handle_delete_force_skips_preview(make_config, mocker) -> None:
 def test_handle_preview_prints_readable_output(
     make_config,
     mocker,
+    run_lock,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = make_config()
@@ -280,11 +310,11 @@ def test_handle_preview_prints_readable_output(
     openstack = mocker.Mock()
     openstack.preview_delete.return_value = preview
     mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
 
     result = main_module._handle_preview(SimpleNamespace(username="alice"))
 
     assert result == 0
+    run_lock.assert_not_called()
     load_config.assert_called_once_with(require_all=False)
     openstack.preview_delete.assert_called_once_with("alice")
     output = capsys.readouterr().out
@@ -298,6 +328,7 @@ def test_handle_preview_prints_readable_output(
 def test_handle_preview_prints_group_members(
     make_config,
     mocker,
+    run_lock,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = make_config()
@@ -316,11 +347,11 @@ def test_handle_preview_prints_group_members(
     openstack = mocker.Mock()
     openstack.preview_delete.return_value = preview
     mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
 
     result = main_module._handle_preview(SimpleNamespace(username="org-team"))
 
     assert result == 0
+    run_lock.assert_not_called()
     output = capsys.readouterr().out
     assert "Group found: yes" in output
     assert "Group Members: 2" in output
@@ -335,6 +366,7 @@ def test_handle_preview_prints_group_members(
 def test_handle_preview_shows_user_retention_or_deletion(
     make_config,
     mocker,
+    run_lock,
     capsys: pytest.CaptureFixture[str],
     user_has_other_roles: bool,
     expected: str,
@@ -351,11 +383,11 @@ def test_handle_preview_shows_user_retention_or_deletion(
     openstack = mocker.Mock()
     openstack.preview_delete.return_value = preview
     mocker.patch("account_automation.main.OpenStackServiceImpl", return_value=openstack)
-    mocker.patch("builtins.open", side_effect=AssertionError("lock should not be used"))
 
     result = main_module._handle_preview(SimpleNamespace(username="alice"))
 
     assert result == 0
+    run_lock.assert_not_called()
     output = capsys.readouterr().out
     assert expected in output
 
@@ -369,6 +401,23 @@ def test_main_reports_unmanaged_account_refusal(
 
     assert main_module.main() == 1
     assert "Refusing to touch 'admin'" in capsys.readouterr().err
+
+
+def test_main_logs_a_redacted_failed_command_instead_of_raising(
+    mocker, production_logging
+) -> None:
+    handler = mocker.Mock(
+        side_effect=RuntimeError("volumes v-1 (data) not deleted token=not-a-real-token")
+    )
+    mocker.patch("account_automation.main._parse_args", return_value=SimpleNamespace(func=handler))
+
+    assert main_module.main() == main_module.EXIT_FAILED == 1
+    err = production_logging.getvalue()
+    assert (
+        "Command failed: RuntimeError: volumes v-1 (data) not deleted token=[REDACTED]" in err
+    )
+    assert "Traceback" in err
+    assert "not-a-real-token" not in err
 
 
 @pytest.mark.parametrize(

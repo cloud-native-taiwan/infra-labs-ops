@@ -87,6 +87,19 @@ def test_parse_record_warns_once_for_unknown_status_on_unparseable_row(
     assert caplog.text.count("Unknown status 'rejected' row_number=6") == 1
 
 
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [("2026-03-01", True), ("last week", True), ("", False), ("  ", False), (None, False)],
+)
+def test_parse_record_tells_whether_an_invalid_row_has_a_preview_date(
+    cell: str | None, expected: bool
+) -> None:
+    row = parse_record({"vCPU 數量": "lots", "DeletePreviewSentAt": cell}, row_number=6)
+
+    assert isinstance(row, InvalidRow)
+    assert row.has_delete_preview is expected
+
+
 def test_parse_sheet_row_non_numeric_quota_value_raises() -> None:
     with pytest.raises(ValueError, match="Non-numeric value '8 cores' in column vCPU 數量"):
         parse_sheet_row(
@@ -141,6 +154,15 @@ def test_serialize_row_update_clear_takes_precedence_over_date() -> None:
     assert serialize_row_update(update) == {"ExpiryEmailSentAt": ""}
 
 
+def test_serialize_row_update_clears_delete_preview_sent_at() -> None:
+    update = RowUpdate(
+        row_number=2,
+        delete_preview_sent_at=date(2026, 3, 25),
+        clear_delete_preview_sent_at=True,
+    )
+    assert serialize_row_update(update) == {"DeletePreviewSentAt": ""}
+
+
 def test_serialize_row_update_with_delete_preview_sent_at() -> None:
     update = RowUpdate(row_number=2, delete_preview_sent_at=date(2026, 3, 25))
     result = serialize_row_update(update)
@@ -168,3 +190,14 @@ def test_parse_sheet_row_with_delete_preview_sent_at() -> None:
         row_number=2,
     )
     assert row.delete_preview_sent_at == date(2026, 3, 24)
+
+
+@pytest.mark.parametrize("cell", ["1,5", "4,8", "2,00", ",200", "1,2345"])
+def test_parse_sheet_row_rejects_a_comma_that_is_not_a_thousands_separator(cell: str) -> None:
+    with pytest.raises(ValueError, match="Non-numeric value"):
+        parse_sheet_row({"vCPU 數量": cell}, row_number=2)
+
+
+@pytest.mark.parametrize(("cell", "expected"), [("2,000", 2000), ("1,234,567", 1234567)])
+def test_parse_sheet_row_accepts_thousands_separators(cell: str, expected: int) -> None:
+    assert parse_sheet_row({"vCPU 數量": cell}, row_number=2).quota.vcpus == expected

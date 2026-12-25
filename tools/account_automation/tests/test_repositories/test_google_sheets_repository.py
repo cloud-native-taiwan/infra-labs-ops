@@ -1,11 +1,13 @@
 import json
 from datetime import date
+from functools import partial
 from pathlib import Path
 from unittest.mock import Mock
 
+import gspread
 import pytest
 
-from account_automation.models import InvalidRow, RowUpdate, SheetRow, Status
+from account_automation.models import InvalidRow, ResourceQuota, RowUpdate, SheetRow, Status
 from account_automation.repositories.google_sheets import (
     GOOGLE_API_TIMEOUT_SECONDS,
     GoogleSheetsRepository,
@@ -163,19 +165,40 @@ def test_google_sheets_repository_clears_expiry_email_sent_at(
     ])
 
 
+@pytest.mark.parametrize(
+    "missing", ["Status", "ExpiryDate", "ExpiryEmailSentAt", "DeletePreviewSentAt"]
+)
 def test_google_sheets_repository_raises_for_missing_required_column(
-    make_config, mock_gspread
+    make_config, mock_gspread, missing: str
 ) -> None:
     _, worksheet = mock_gspread
     worksheet.row_values.return_value = [
-        "時間戳記",
-        "Status",
-        "姓名",
-        "ExpiryDate",
+        header for header in worksheet.row_values.return_value if header != missing
     ]
 
-    with pytest.raises(ValueError, match="Missing required column: ExpiryEmailSentAt"):
+    with pytest.raises(ValueError, match=f"Missing required column: {missing}"):
         GoogleSheetsRepository(make_config())
+
+
+def test_google_sheets_repository_reads_cells_as_text(make_config, mock_gspread) -> None:
+    _, worksheet = mock_gspread
+    # Run gspread's real get_all_records so its number conversion is in play.
+    worksheet.get_all_records = partial(gspread.Worksheet.get_all_records, worksheet)
+    worksheet.get.return_value = [
+        ["使用者名稱", "vCPU 數量", "記憶體 (GB)", "儲存空間 (GB)", "Status"],
+        ["0123456", "2", "", "2,000", "active"],
+        ["007", "2", "4", "40", "active"],
+        ["7", "2", "4", "40", "active"],
+        ["1e5", "2.5", "4", "40", "active"],
+    ]
+
+    rows = GoogleSheetsRepository(make_config()).read_all_rows()
+
+    assert [row.username for row in rows] == ["0123456", "007", "7", "1e5"]
+    assert isinstance(rows[0], SheetRow)
+    assert rows[0].quota == ResourceQuota(vcpus=2, ram_gb=None, storage_gb=2000)
+    assert isinstance(rows[3], InvalidRow)
+    assert "Non-numeric value '2.5' in column vCPU" in rows[3].reason
 
 
 def test_google_sheets_repository_returns_unparseable_row_as_invalid(

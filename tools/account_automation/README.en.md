@@ -20,25 +20,52 @@ APPROVED ──> ACTIVE ──> EXPIRING ──> EXPIRED ──> (admin sets) PE
 
 | Transition | What happens |
 |---|---|
-| APPROVED -> ACTIVE | Creates OpenStack user + project (tagged `managed-by:account-automation`, see [Ownership tag](#ownership-tag)), sets quotas, sends welcome email with password |
+| APPROVED -> ACTIVE | Creates OpenStack user + project (tagged `managed-by:account-automation`, see [Ownership tag](#ownership-tag)), sets quotas, sends welcome email with password. A row never becomes `ACTIVE` without a sent welcome email (see [Unfinished provisioning](#unfinished-provisioning)) |
 | ACTIVE -> EXPIRING | Sends expiry warning email (14 days before expiry by default) |
 | EXPIRING -> EXPIRED | Marks expired after grace period (7 days after warning by default) and disables the user in Keystone |
 | (ACTIVE / EXPIRING / EXPIRED) -> RENEWAL | **Manual** -- after reviewing the user's email reply, the admin sets the status to `RENEWAL` to approve renewal |
-| RENEWAL -> ACTIVE | Recomputes the expiry date, re-enables the user in Keystone, and clears `ExpiryEmailSentAt` to reset the warning cycle |
+| RENEWAL -> ACTIVE | Recomputes the expiry date, re-enables the user in Keystone, clears `ExpiryEmailSentAt` to reset the warning cycle, and clears `DeletePreviewSentAt` so a later deletion needs a new preview |
 | EXPIRED -> PENDING_DELETE | **Manual** -- admin must set this in the sheet |
 | PENDING_DELETE | Previews resources to be deleted (user, project, group, VMs, volumes, networks, routers, floating IPs, security groups, snapshots, load balancers, images, Ceph RadosGW object storage buckets) and emails the admin |
-| READY_TO_DELETE | **Manual** -- admin confirms after reviewing the preview. Next run purges all project resources (VMs, volumes, networks, routers, floating IPs, security groups, snapshots, load balancers, images, Ceph RadosGW object storage buckets and their objects, then the RGW implicit-tenant user) then deletes the OpenStack group (removes all members) and project. The RGW user is only deleted after all buckets are successfully removed; if any bucket deletion fails, the RGW user is retained to prevent orphaning data. The OpenStack user is only deleted if they have no role assignments on other projects; otherwise only the target project's roles are removed and the user account is retained |
+| READY_TO_DELETE | **Manual** -- admin confirms after reviewing the preview. Next run deletes the OpenStack group (removes all members) and user, purges all project resources (VMs, volumes, networks, routers, floating IPs, security groups, snapshots, load balancers, images, Ceph RadosGW object storage buckets and their objects, then the RGW implicit-tenant user), then deletes the project. If anything cannot be listed or deleted, the project is kept (see [Incomplete deletion](#incomplete-deletion)). The RGW user is only deleted after all buckets are successfully removed; if any bucket deletion fails, the RGW user is retained to prevent orphaning data. The OpenStack user is only deleted if they have no role assignments on other projects; otherwise only the target project's roles are removed and the user account is retained |
 
 The script never auto-deletes. An admin must set `PENDING_DELETE` (triggers preview notification), then manually set `READY_TO_DELETE` to authorize deletion.
 
 `READY_TO_DELETE` is gated, not just a convention: deletion is **refused** unless a delete preview has actually been sent (`DeletePreviewSentAt` is set) **and** is at least 4 calendar days old. `DeletePreviewSentAt` records only the day (not the time) a preview was sent, so the age is measured in whole days; a 4-day floor guarantees more than 72 real hours even in the worst case (a preview dated late in the day, purged at the 02:00 cron). A row set to `READY_TO_DELETE` by mistake -- a typo or a wrong-row paste -- is logged and left untouched instead of being purged at the next run. A preview that is too fresh is also left untouched and proceeds automatically once it has aged.
+
+A preview only counts for the deletion it was sent for: a non-empty `DeletePreviewSentAt` is kept only while the row's status is `PENDING_DELETE`, `READY_TO_DELETE` or `DELETED`. Each run clears it on every other row, including invalid rows and rows with a blank or unrecognized `Status`. So a misspelled deletion status also costs a new preview.
+
+### Unfinished provisioning
+
+An `APPROVED` row is provisioned only when neither a managed user nor a managed project with that name exists. If either exists, the tool leaves everything untouched and records the row as a failure on every run until an admin acts. There are two causes: a run created the project or user but then failed (role, quota, welcome email or sheet write; the initial password is never stored, so the next run cannot send it), or an [incomplete deletion](#incomplete-deletion) left a previous tenant's project behind.
+
+1. Check whose account it is, and whether another row has the same username. If it is left over from an incomplete deletion, finish that deletion first: the old row must reach `DELETED` before this row is provisioned, otherwise the old row's next retry deletes the new person's account.
+2. If the account belongs to the person on this row and nobody uses the account yet (no welcome email arrived), delete it and leave the row `APPROVED`. The next run creates it again and sends the welcome email:
+
+   ```bash
+   account-automation delete <username>
+   ```
+
+3. If the account is in use, check its role and quota, set a password if needed, then set `Status` to `active` and `ExpiryDate` to the date given in the error log:
+
+   ```bash
+   openstack user set --password-prompt --domain <domain-id> <username>
+   ```
+
+### Incomplete deletion
+
+A preview or deletion that cannot be completed is a failure, never an empty or partial success:
+
+- **Preview**: if any resource type cannot be listed, the preview fails instead of showing 0.
+- **Deletion**: every resource is still attempted, but if anything could not be listed or deleted, the project is **not** deleted and the error names what remains. Fix the cause and delete again; the retry works even though the user and group are already gone. Servers, load balancers, snapshots and volumes are waited for (up to 120 s each), so a slow volume can fail one run and be gone by the next.
+- **Roles**: after assigning or removing a role the tool checks Keystone, and fails if the change did not take effect.
 
 ### Renewal
 
 After receiving the expiry warning, a user simply replies to the email to ask the admin for renewal. Once the admin approves, they set the `Status` cell to `RENEWAL`; the next run renews the account automatically:
 
 - The **new expiry** is the **later** of "the original duration (`使用時間`) recomputed from today" and "the date already in `ExpiryDate`" -- so renewal can only extend, never shorten. To shorten, change the duration field; to set a specific later date, type it into `ExpiryDate`.
-- Renewal **re-enables** the user in Keystone and clears `ExpiryEmailSentAt` so the next warning cycle re-arms.
+- Renewal **re-enables** the user in Keystone, clears `ExpiryEmailSentAt` so the next warning cycle re-arms, and clears `DeletePreviewSentAt`.
 - The user is **disabled** in Keystone when the account enters `EXPIRED`, so the backup window is the warning period (14 days) plus the grace period (7 days) before `EXPIRED`; after `EXPIRED` the account is locked but data persists until the deletion stage. Renewal can only restore accounts that have not yet reached `DELETED`.
 - If the Keystone user no longer exists (the account was already deleted), renewal **fails and is logged** instead of flipping the row back to `ACTIVE` for a ghost account.
 
@@ -147,9 +174,9 @@ The `run` subcommand takes an `flock` on `/tmp/account-automation.lock` to preve
 | `65` | No row failed, but one or more actionable rows were skipped as invalid | No |
 | `75` | Another run holds the lock; this run did nothing | No |
 
-Each run ends with a `Processing summary: succeeded=N failed=N invalid=N` log line. Failure reasons are logged as `<ExceptionType>: <message>` in the log message; a fatal error also logs its full traceback. Log messages, exception tracebacks and stack info all pass through secret redaction.
+Each run ends with a `Processing summary: succeeded=N failed=N invalid=N` log line. Each failed row is logged at ERROR with its reason: `<ExceptionType>: <message>`, or just the message when the processor handled the error itself (there, any run of 20 or more letters, digits, `_` or `-`, such as an OpenStack ID, shows as `[REDACTED]`); a fatal error also logs its full traceback. Log messages, exception tracebacks and stack info all pass through secret redaction.
 
-**Invalid rows**: only rows whose `Status` has a processor (`approved`, `active`, `expiring`, `renewal`, `pending_delete`, `ready_to_delete`) are checked. A row that has one of those statuses but cannot be parsed (e.g. a non-numeric quota or a malformed date) or fails validation (username, email, duration, quota) is skipped and never acted on, logged at WARNING with its row number and reason, and counted as `invalid`; the other rows still process. Rows with no status, `expired` or `deleted` are not checked, so old data there never fails a run. An unrecognized `Status` value is logged at WARNING with its row number and skipped, but not counted as invalid.
+**Invalid rows**: only rows whose `Status` has a processor (`approved`, `active`, `expiring`, `renewal`, `pending_delete`, `ready_to_delete`) are checked. A row that has one of those statuses but cannot be parsed (e.g. a non-numeric quota or a malformed date) or fails validation (username, email, duration, quota) is skipped and never acted on, logged at WARNING with its row number and reason, and counted as `invalid`; the other rows still process. Rows with no status, `expired` or `deleted` are not checked, so old data there never fails a run. An unrecognized `Status` value is logged at WARNING with its row number and skipped, but not counted as invalid. The only thing ever written to a skipped row is the clearing of a stale `DeletePreviewSentAt`; if that write fails, the row also counts as failed.
 
 **Success metric**: after a fully successful run (exit 0, not dry run, including `INFRA_LABS_DRY_RUN=true`), the tool atomically writes `task_account_automation.prom` (mode `0644`) to `INFRA_LABS_TEXTFILE_COLLECTOR_DIR`:
 
@@ -161,7 +188,7 @@ deploy_host_task_last_success_timestamp_seconds{task="account_automation"} <unix
 
 node_exporter on the deploy host exports it, and the `DeployHostTaskStale` alert fires when it goes stale, so failed rows, invalid rows, lock skips, crashes and hangs all surface the same way. A failure to write the file is logged as an error but does not change the exit code. The container healthcheck still only checks that supercronic is running: job health is tracked by this metric, and Docker health status is not wired to any alert.
 
-**Timeouts**: OpenStack API requests time out after 120 s unless `clouds.yaml` sets `api_timeout`; Google Sheets requests after 60 s; RGW admin requests after 10 s if the connection cannot be made (no read timeout: RGW cleanup errors are logged and skipped while the project is still deleted, so cutting off a slow purge would orphan its buckets); Resend uses its built-in 30 s timeout. OpenStack and Google Sheets timeouts are retried like other transient errors, except while opening the sheet at startup, which fails the run (exit 1).
+**Timeouts**: OpenStack API requests time out after 120 s unless `clouds.yaml` sets `api_timeout`; Google Sheets requests after 60 s; RGW admin requests after 10 s if the connection cannot be made (no read timeout: it would fail a slow but healthy purge, and with it the account deletion); Resend uses its built-in 30 s timeout. OpenStack and Google Sheets timeouts are retried like other transient errors, except while opening the sheet at startup, which fails the run (exit 1).
 
 In non-interactive environments (Docker, cron), `delete` requires `--force` or it will refuse to run when stdin is not a TTY.
 
@@ -278,7 +305,7 @@ If the container is down at the scheduled time, that run is skipped. Supercronic
 
 ## Google Sheet Format
 
-The sheet must have a header row with these columns (order does not matter):
+The sheet must have a header row with these columns (order does not matter). The run fails at startup if `Status`, `ExpiryDate`, `ExpiryEmailSentAt` or `DeletePreviewSentAt` is missing. Cells are read as displayed, so format the `使用者名稱` column as plain text to keep the leading zeros of a digit-only username:
 
 | Column | Example |
 |---|---|
@@ -343,4 +370,4 @@ src/account_automation/
     └── ready_to_delete.py # READY_TO_DELETE -> DELETED
 ```
 
-Each row is processed independently -- one row's failure does not block others. Sheet updates are written per-row immediately after successful processing; a write failure for one row is logged, recorded as a failure, and retried on the next run (OpenStack mutations are idempotent) rather than aborting the rest of the pass. Invalid rows are skipped and reported without blocking the valid ones. All external API calls have timeouts and use retry with exponential backoff.
+Each row is processed independently -- one row's failure does not block others. Sheet updates are written per-row immediately after successful processing; a write failure for one row is logged, recorded as a failure, and retried on the next run (OpenStack mutations are idempotent; a newly approved row instead needs an admin, see [Unfinished provisioning](#unfinished-provisioning)) rather than aborting the rest of the pass. Invalid rows are skipped and reported without blocking the valid ones. All external API calls have timeouts and use retry with exponential backoff.

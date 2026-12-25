@@ -48,6 +48,10 @@ def main() -> int:
     except UnmanagedAccountError as exc:
         print(exc, file=sys.stderr)
         return 1
+    except Exception as exc:
+        # An uncaught traceback would bypass SecretRedactingFilter.
+        LOGGER.exception("Command failed: %s", describe_exception(exc))
+        return EXIT_FAILED
 
 
 def _handle_run(args: argparse.Namespace) -> int:
