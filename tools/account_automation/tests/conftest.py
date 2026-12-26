@@ -19,11 +19,9 @@ def make_row() -> Callable[..., SheetRow]:
     def factory(**overrides: Any) -> SheetRow:
         defaults: dict[str, Any] = {
             "row_number": 2,
-            "timestamp": "2026-03-25T10:00:00Z",
             "name": "Test User",
             "username": "test_user",
             "email": "test@example.com",
-            "purpose": "Testing",
             "duration_raw": "一個月",
             "quota": ResourceQuota(vcpus=2, ram_gb=8, storage_gb=100),
             "status": Status.APPROVED,

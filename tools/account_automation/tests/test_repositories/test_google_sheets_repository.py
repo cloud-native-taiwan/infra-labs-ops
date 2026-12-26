@@ -46,11 +46,9 @@ def test_google_sheets_repository_reads_rows(make_config, mock_gspread) -> None:
     service_account.assert_called_once_with(json.loads(make_config().google_service_account_json))
     assert len(rows) == 1
     assert rows[0].row_number == 2
-    assert rows[0].timestamp == "2026/3/25 下午 1:00:05"
     assert rows[0].name == "John Doe"
     assert rows[0].username == "johndoe"
     assert rows[0].email == "johndoe@gmail.com"
-    assert rows[0].purpose == "test"
     assert rows[0].duration_raw == "一個月"
     assert rows[0].status is Status.APPROVED
     assert rows[0].expiry_date == date(2026, 4, 25)

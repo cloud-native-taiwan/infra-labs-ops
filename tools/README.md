@@ -57,4 +57,4 @@ ansible-playbook playbooks/deploy-account-automation.yml
 | [`account_automation`](account_automation/) | OpenStack 帳號生命週期自動化（建立、延期、到期、刪除） |
 | [`usage_reports`](usage_reports/) | 透過 CloudKitty 計算的每月專案使用量與估算成本電子報 |
 | [`period_reconcile`](period_reconcile/) | 共用函式庫：週期任務完整性契約，補跑 cron 漏掉的已結束週期（usage_reports 已採用） |
-| [`infra_labs_common`](infra_labs_common/) | 共用函式庫：secret redaction、retry 分類、環境變數讀取、原子 JSON 寫入、月份邊界、OpenStack port 常數（三個工具皆採用） |
+| [`infra_labs_common`](infra_labs_common/) | 共用函式庫：secret redaction、retry 分類、環境變數讀取、原子 JSON 寫入、檔案鎖、月份邊界、OpenStack port 常數（三個工具皆採用） |

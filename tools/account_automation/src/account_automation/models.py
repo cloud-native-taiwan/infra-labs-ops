@@ -68,11 +68,9 @@ RESOURCE_FIELDS: tuple[tuple[str, str], ...] = (
 @dataclass(frozen=True)
 class SheetRow:
     row_number: int
-    timestamp: str
     name: str
     username: str
     email: str
-    purpose: str
     duration_raw: str
     quota: ResourceQuota
     status: Status | None

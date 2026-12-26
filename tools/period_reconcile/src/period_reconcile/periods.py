@@ -62,7 +62,6 @@ def enumerate_missed_periods(
     last_success_label: str | None,
     now: datetime,
     timezone: str,
-    max_backfill: int | None,
 ) -> tuple[Period, ...]:
     """Closed periods that still need a successful run, oldest first.
 
@@ -70,13 +69,8 @@ def enumerate_missed_periods(
     ``last_success_label``. When there is no watermark yet, only the single
     most-recent closed period is returned -- never the entire history -- so a
     fresh deploy does not attempt to back-fill years of reports it has no data
-    for. ``max_backfill`` caps the number of periods returned (oldest first)
-    so a long outage produces a bounded, predictable run; ``None`` returns
-    every missed period (for reporting the whole backlog).
+    for.
     """
-    if max_backfill is not None and max_backfill < 1:
-        raise ValueError("max_backfill must be >= 1")
-
     current = monthly_period_containing(now, timezone)
     newest_closed = previous_monthly_period(current, timezone)
 
@@ -96,4 +90,4 @@ def enumerate_missed_periods(
         collected.append(cursor)
         cursor = previous_monthly_period(cursor, timezone)
     collected.reverse()  # oldest first
-    return tuple(collected[:max_backfill])
+    return tuple(collected)

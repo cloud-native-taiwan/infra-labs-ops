@@ -8,7 +8,8 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from period_reconcile.lock import LockHeld, reconcile_lock
+from infra_labs_common.lock import LockHeld, exclusive_lock
+
 from period_reconcile.logging_config import configure_logging
 from period_reconcile.metrics import write_metrics
 from period_reconcile.periods import Period
@@ -44,7 +45,7 @@ def main(argv: Sequence[str] | None = None, _now: datetime | None = None) -> int
     # _now is a test-only injection seam; production always uses the clock.
     now = _now if _now is not None else datetime.now(UTC)
     try:
-        with reconcile_lock(args.lock):
+        with exclusive_lock(args.lock):
             outcome = reconcile(
                 job=args.job,
                 watermark_path=args.watermark,
@@ -57,10 +58,13 @@ def main(argv: Sequence[str] | None = None, _now: datetime | None = None) -> int
             # overwritten by this (older) one.
             if args.metrics_file:
                 _publish_metrics(args.metrics_file, args.job, outcome.pending, _now)
-    except LockHeld as exc:
+    except LockHeld:
         # Another reconcile is in progress: this is expected (hourly tick
         # overlapping a boot run). Exit 0 -- the other pass owns the work.
-        LOGGER.info("%s; exiting 0 (another reconcile owns this pass)", exc)
+        LOGGER.info(
+            "reconcile already running (lock %s); exiting 0 (another reconcile owns this pass)",
+            args.lock,
+        )
         return EXIT_OK
 
     LOGGER.info(

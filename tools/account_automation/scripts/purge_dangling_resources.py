@@ -260,7 +260,7 @@ def _purge_routers(conn: Connection, routers: list[Any], dry_run: bool) -> bool:
 
         # Clear static routes before clearing gateway; the gateway removal
         # is rejected (400) if any route's nexthop is on the gateway network.
-        if getattr(router, "routes", None):
+        if router.routes:
             try:
                 LOGGER.info("Clearing static routes on router %s", router_name)
                 conn.network.update_router(router, routes=[])

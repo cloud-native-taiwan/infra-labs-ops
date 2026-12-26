@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+from infra_labs_common.lock import exclusive_lock
+
 from period_reconcile import cli
-from period_reconcile.lock import reconcile_lock
 from period_reconcile.watermark import load_watermark
 
 # Mid-June 2026: newest closed monthly period (Asia/Taipei) is 2026-05.
@@ -74,7 +75,7 @@ def test_main_propagates_refused_exit(tmp_path: Path) -> None:
 def test_main_exits_zero_when_lock_held(tmp_path: Path) -> None:
     """A concurrent reconcile owns the pass: exit 0, run nothing."""
     out = tmp_path / "out.txt"
-    with reconcile_lock(str(tmp_path / "lock")):
+    with exclusive_lock(str(tmp_path / "lock")):
         rc = cli.main(
             _args(tmp_path, "/bin/sh", "-c", f"echo {{period}} >> {out}"),
             _now=_NOW,
@@ -130,7 +131,7 @@ def test_main_lock_held_does_not_touch_metrics(tmp_path: Path) -> None:
     """The lock-held path did no work, so it must not refresh last_run: a hung
     pass holding the lock then shows up as stale instead of healthy."""
     prom = tmp_path / "usage-reports.prom"
-    with reconcile_lock(str(tmp_path / "lock")):
+    with exclusive_lock(str(tmp_path / "lock")):
         cli.main(
             ["--metrics-file", str(prom), *_args(tmp_path, "/bin/sh", "-c", "true {period}")],
             _now=_NOW,

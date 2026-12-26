@@ -434,7 +434,7 @@ class OpenStackServiceImpl:
 
         failures: list[str] = []
         for item in items:
-            item_name = getattr(item, "name", None) or item.id
+            item_name = item.name or item.id
             if skip_fn is not None and skip_fn(item):
                 LOGGER.info("Skipping %s %s for username=%s", label, item_name, username)
                 continue
@@ -468,7 +468,7 @@ class OpenStackServiceImpl:
 
             # Clear static routes before clearing gateway; the gateway removal
             # is rejected (400) if any route's nexthop is on the gateway network.
-            if getattr(router, "routes", None):
+            if router.routes:
                 try:
                     LOGGER.info(
                         "Clearing static routes on %s for username=%s",
@@ -581,7 +581,7 @@ class OpenStackServiceImpl:
             lambda u: ResourceItem(
                 id=u.id,
                 name=u.name or "",
-                extra=getattr(u, "email", "") or "",
+                extra=u.email or "",
             ),
         )
 
@@ -631,7 +631,7 @@ class OpenStackServiceImpl:
                 lambda: self._conn.network.ips(project_id=project_id),
                 lambda f: ResourceItem(
                     id=f.id,
-                    name=getattr(f, "floating_ip_address", "") or "",
+                    name=f.floating_ip_address or "",
                     extra=f.status or "",
                 ),
             ),
@@ -662,7 +662,7 @@ class OpenStackServiceImpl:
                 lambda lb: ResourceItem(
                     id=lb.id,
                     name=lb.name or "",
-                    extra=getattr(lb, "vip_address", "") or "",
+                    extra=lb.vip_address or "",
                 ),
             ),
             "images": partial(
@@ -769,9 +769,9 @@ class OpenStackServiceImpl:
 
     def _user_has_other_project_roles(self, user: Any, target_project: Any) -> bool:
         return any(
-            (getattr(a, "scope", None) or {}).get("project", {}).get("id") != target_project.id
+            (a.scope or {}).get("project", {}).get("id") != target_project.id
             for a in self._conn.identity.role_assignments(user_id=user.id)
-            if (getattr(a, "scope", None) or {}).get("project") is not None
+            if (a.scope or {}).get("project") is not None
         )
 
     def _remove_user_project_roles(self, user: Any, project: Any, username: str) -> None:

@@ -15,9 +15,7 @@ from account_automation.duration import parse_duration
     ],
 )
 def test_parse_duration_supported_values(raw: str, start_date: date, expected: date) -> None:
-    adder = parse_duration(raw)
-
-    assert adder(start_date) == expected
+    assert start_date + parse_duration(raw) == expected
 
 
 def test_parse_duration_unknown_value_raises() -> None:
@@ -26,6 +24,4 @@ def test_parse_duration_unknown_value_raises() -> None:
 
 
 def test_parse_duration_handles_month_end() -> None:
-    adder = parse_duration("一個月")
-
-    assert adder(date(2025, 1, 31)) == date(2025, 2, 28)
+    assert date(2025, 1, 31) + parse_duration("一個月") == date(2025, 2, 28)

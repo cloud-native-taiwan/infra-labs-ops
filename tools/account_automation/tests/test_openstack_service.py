@@ -294,8 +294,8 @@ class TestPurgeProjectResources:
         )
 
     def test_router_interface_removal_failure_continues(self, service, mock_conn):
-        router = SimpleNamespace(id="r1", name="router")
-        port = SimpleNamespace(id="p1", device_owner="network:router_interface")
+        router = SimpleNamespace(id="r1", name="router", routes=None)
+        port = SimpleNamespace(id="p1", name="", device_owner="network:router_interface")
         mock_conn.network.routers.return_value = [router]
         mock_conn.network.ports.return_value = [port]
         mock_conn.network.remove_interface_from_router.side_effect = RuntimeError(
@@ -417,7 +417,9 @@ class TestDeletionContract:
         mock_conn.identity.delete_project.assert_called_once()
 
     def test_undeletable_router_keeps_the_project(self, service, mock_conn) -> None:
-        mock_conn.network.routers.return_value = [SimpleNamespace(id="r1", name="router")]
+        mock_conn.network.routers.return_value = [
+            SimpleNamespace(id="r1", name="router", routes=None),
+        ]
         mock_conn.network.delete_router.side_effect = RuntimeError("in use")
 
         with pytest.raises(IncompleteDeletionError, match=r"routers r1 \(router\)"):

@@ -58,21 +58,21 @@ def reconcile(
     """Run one reconcile pass for ``job``.
 
     The caller is responsible for holding the reconcile lock around this call
-    (see ``lock.reconcile_lock``) so two passes cannot overlap. ``run_period``
-    must be idempotent for a closed period: re-running an already-delivered
-    period must not duplicate side effects (usage_reports satisfies this via
-    its per-recipient delivery manifest).
+    (see ``cli.main``) so two passes cannot overlap: both would read the same
+    watermark and run the same missed period twice. ``run_period`` must be
+    idempotent for a closed period: re-running an already-delivered period must
+    not duplicate side effects (usage_reports satisfies this via its
+    per-recipient delivery manifest).
     """
     if max_backfill < 1:
         raise ValueError("max_backfill must be >= 1")
     watermark = load_watermark(watermark_path, job)
     # The whole backlog feeds the pending metrics; one pass runs at most
-    # max_backfill of it.
+    # max_backfill of it, so a long outage still gives a bounded run.
     backlog = enumerate_missed_periods(
         last_success_label=watermark.last_success_label,
         now=now,
         timezone=timezone,
-        max_backfill=None,
     )
     missed = backlog[:max_backfill]
 

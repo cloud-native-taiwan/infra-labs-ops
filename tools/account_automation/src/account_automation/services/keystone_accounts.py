@@ -45,7 +45,7 @@ def find_group(conn: Any, name: str, domain_id: str) -> Any | None:
 
 
 def is_managed(project: Any) -> bool:
-    return MANAGED_PROJECT_TAG in (getattr(project, "tags", None) or ())
+    return MANAGED_PROJECT_TAG in (project.tags or ())
 
 
 def _lookup_account(conn: Any, name: str, domain_id: str) -> tuple[Any, Any, Any]:

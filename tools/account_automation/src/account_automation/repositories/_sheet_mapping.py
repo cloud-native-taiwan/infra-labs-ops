@@ -11,11 +11,9 @@ LOGGER = logging.getLogger(__name__)
 _THOUSANDS_GROUPED = re.compile(r"\d{1,3}(,\d{3})+")
 
 
-TIMESTAMP_COLUMN = "時間戳記"
 NAME_COLUMN = "姓名"
 USERNAME_COLUMN = "使用者名稱"
 EMAIL_COLUMN = "Email"
-PURPOSE_COLUMN = "使用用途"
 DURATION_COLUMN = "使用時間"
 VCPUS_COLUMN = "vCPU 數量"
 RAM_GB_COLUMN = "記憶體 (GB)"
@@ -33,11 +31,9 @@ def parse_sheet_row(record: Mapping[str, object], row_number: int) -> SheetRow:
     status = validate_status(_get_text(record, STATUS_COLUMN), row_number)
     return SheetRow(
         row_number=row_number,
-        timestamp=_get_text(record, TIMESTAMP_COLUMN),
         name=_get_text(record, NAME_COLUMN),
         username=_get_text(record, USERNAME_COLUMN),
         email=_get_text(record, EMAIL_COLUMN),
-        purpose=_get_text(record, PURPOSE_COLUMN),
         duration_raw=_get_text(record, DURATION_COLUMN),
         quota=ResourceQuota(
             vcpus=_get_optional_int(record, VCPUS_COLUMN),

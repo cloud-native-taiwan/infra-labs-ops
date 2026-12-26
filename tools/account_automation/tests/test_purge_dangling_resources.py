@@ -133,12 +133,26 @@ def test_main_reads_rgw_secret_from_file(
     assert captured["secret_key"] == "file-secret"
 
 
-def test_main_skips_project_that_reappeared_before_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("scan", "recheck", "exit_code"),
+    [
+        # Empty at scan time (orphan), but present on the pre-delete re-check.
+        pytest.param(frozenset(), frozenset({_PID}), 0, id="project-reappeared"),
+        # Non-empty at scan, but empty on the re-check (transient/auth glitch):
+        # an empty set would mark every project an orphan, so purge must abort.
+        pytest.param(frozenset({"other"}), frozenset(), 1, id="recheck-lists-no-projects"),
+    ],
+)
+def test_main_recheck_before_delete_purges_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    scan: frozenset[str],
+    recheck: frozenset[str],
+    exit_code: int,
+) -> None:
     module = _load_script_module()
     purged: list[str] = []
 
-    # Empty at scan time (orphan), but present on the pre-delete re-check.
-    calls = iter([frozenset(), frozenset({_PID})])
+    calls = iter([scan, recheck])
     monkeypatch.setattr(module, "_get_valid_project_ids", lambda conn: next(calls))
     monkeypatch.setattr(module, "_collect_dangling", lambda conn, valid, rgw=None: ({_PID: {"volumes": [object()]}}, []))
     monkeypatch.setattr(module, "_purge_project", lambda *a, **k: purged.append(a[1]))
@@ -148,27 +162,7 @@ def test_main_skips_project_that_reappeared_before_delete(monkeypatch: pytest.Mo
     with pytest.raises(SystemExit) as excinfo:
         module.main()
 
-    assert excinfo.value.code == 0
-    assert purged == []  # reappeared project must not be purged
-
-
-def test_main_aborts_when_reverify_returns_no_projects(monkeypatch: pytest.MonkeyPatch) -> None:
-    module = _load_script_module()
-    purged: list[str] = []
-
-    # Non-empty at scan, but empty on the re-check (transient/auth glitch):
-    # an empty set would mark every project an orphan, so purge must abort.
-    calls = iter([frozenset({"other"}), frozenset()])
-    monkeypatch.setattr(module, "_get_valid_project_ids", lambda conn: next(calls))
-    monkeypatch.setattr(module, "_collect_dangling", lambda conn, valid, rgw=None: ({_PID: {"volumes": [object()]}}, []))
-    monkeypatch.setattr(module, "_purge_project", lambda *a, **k: purged.append(a[1]))
-    monkeypatch.setattr(module.openstack, "connect", lambda cloud: object())
-    monkeypatch.setattr(sys, "argv", ["purge_dangling_resources.py", "--force"])
-
-    with pytest.raises(SystemExit) as excinfo:
-        module.main()
-
-    assert excinfo.value.code == 1
+    assert excinfo.value.code == exit_code
     assert purged == []
 
 
@@ -316,8 +310,8 @@ def test_failed_deletion_exits_non_zero(
     service_name, method = deletion.split(".")
     service = getattr(mock_conn, service_name)
     getattr(service, listing).return_value = [
-        SimpleNamespace(id="bad", name="bad", project_id=_PID),
-        SimpleNamespace(id="good", name="good", project_id=_PID),
+        SimpleNamespace(id="bad", name="bad", project_id=_PID, routes=None),
+        SimpleNamespace(id="good", name="good", project_id=_PID, routes=None),
     ]
     getattr(service, method).side_effect = [RuntimeError("busy"), None]
 

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import gspread
+from gspread.utils import rowcol_to_a1
 
 from account_automation.config import AppConfig
 from account_automation.models import InvalidRow, RowUpdate, SheetRow
@@ -58,7 +59,7 @@ class GoogleSheetsRepository:
 
         batch = [
             {
-                "range": _to_a1(self._column_indices[column_name], update.row_number),
+                "range": rowcol_to_a1(update.row_number, self._column_indices[column_name]),
                 "values": [[value]],
             }
             for column_name, value in serialized_update.items()
@@ -95,12 +96,3 @@ def _load_service_account_info(raw_value: str) -> dict[str, object]:
         )
 
     return payload
-
-
-def _to_a1(column_number: int, row_number: int) -> str:
-    letters = []
-    remaining = column_number
-    while remaining > 0:
-        remaining, remainder = divmod(remaining - 1, 26)
-        letters.append(chr(ord("A") + remainder))
-    return f"{''.join(reversed(letters))}{row_number}"

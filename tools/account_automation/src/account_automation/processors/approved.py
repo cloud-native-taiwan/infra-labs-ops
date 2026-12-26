@@ -20,7 +20,7 @@ def process(
         return ProcessingResult.skip(row)
 
     try:
-        expiry_date = row.expiry_date or parse_duration(row.duration_raw)(today)
+        expiry_date = row.expiry_date or today + parse_duration(row.duration_raw)
         # Left untouched: nobody holds its password, a duplicate username must not
         # re-quota someone else's account, and a project alone may be a previous
         # tenant's data. create_user_and_project would reuse it (for its retries).

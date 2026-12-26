@@ -56,4 +56,4 @@ ansible-playbook playbooks/deploy-account-automation.yml
 | [`account_automation`](account_automation/) | OpenStack account lifecycle automation (create, extend, expire, delete) |
 | [`usage_reports`](usage_reports/) | Monthly per-project usage and estimated-cost emails, driven by CloudKitty |
 | [`period_reconcile`](period_reconcile/) | Shared library: period-job integrity contract; back-fills closed periods a cron job missed (adopted by usage_reports) |
-| [`infra_labs_common`](infra_labs_common/) | Shared library: secret redaction, retry classification, env-var readers, atomic JSON writes, month bounds, OpenStack port constants (used by all three tools) |
+| [`infra_labs_common`](infra_labs_common/) | Shared library: secret redaction, retry classification, env-var readers, atomic JSON writes, file lock, month bounds, OpenStack port constants (used by all three tools) |

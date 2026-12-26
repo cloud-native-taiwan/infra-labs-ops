@@ -50,67 +50,32 @@ def test_previous_monthly_period_rolls_year() -> None:
     assert prev.label == "2025-12"
 
 
-def test_enumerate_no_watermark_returns_single_latest_closed() -> None:
-    # Mid-June: the newest closed period is May.
+@pytest.mark.parametrize(
+    ("last_success_label", "now", "expected"),
+    [
+        # Mid-June: the newest closed period is May.
+        pytest.param(None, _utc(2026, 6, 12), ("2026-05",), id="no-watermark-single-latest"),
+        pytest.param("2026-05", _utc(2026, 6, 12), (), id="up-to-date"),
+        pytest.param("2026-07", _utc(2026, 6, 12), (), id="watermark-ahead"),
+        # June is still open.
+        pytest.param(
+            "2026-02",
+            _utc(2026, 6, 12),
+            ("2026-03", "2026-04", "2026-05"),
+            id="multiple-oldest-first",
+        ),
+        pytest.param(
+            "2025-11", _utc(2026, 2, 15), ("2025-12", "2026-01"), id="crosses-year-boundary"
+        ),
+    ],
+)
+def test_enumerate_missed_periods(
+    last_success_label: str | None, now: datetime, expected: tuple[str, ...]
+) -> None:
     missed = enumerate_missed_periods(
-        last_success_label=None,
-        now=_utc(2026, 6, 12),
-        timezone=TZ,
-        max_backfill=6,
+        last_success_label=last_success_label, now=now, timezone=TZ
     )
-    assert tuple(p.label for p in missed) == ("2026-05",)
-
-
-def test_enumerate_up_to_date_returns_empty() -> None:
-    missed = enumerate_missed_periods(
-        last_success_label="2026-05",
-        now=_utc(2026, 6, 12),
-        timezone=TZ,
-        max_backfill=6,
-    )
-    assert missed == ()
-
-
-def test_enumerate_watermark_ahead_returns_empty() -> None:
-    missed = enumerate_missed_periods(
-        last_success_label="2026-07",
-        now=_utc(2026, 6, 12),
-        timezone=TZ,
-        max_backfill=6,
-    )
-    assert missed == ()
-
-
-def test_enumerate_multiple_missed_oldest_first() -> None:
-    # Watermark at Feb, now mid-June -> Mar, Apr, May missed (June still open).
-    missed = enumerate_missed_periods(
-        last_success_label="2026-02",
-        now=_utc(2026, 6, 12),
-        timezone=TZ,
-        max_backfill=6,
-    )
-    assert tuple(p.label for p in missed) == ("2026-03", "2026-04", "2026-05")
-
-
-def test_enumerate_crosses_year_boundary() -> None:
-    missed = enumerate_missed_periods(
-        last_success_label="2025-11",
-        now=_utc(2026, 2, 15),
-        timezone=TZ,
-        max_backfill=6,
-    )
-    assert tuple(p.label for p in missed) == ("2025-12", "2026-01")
-
-
-def test_enumerate_respects_max_backfill_oldest_first() -> None:
-    missed = enumerate_missed_periods(
-        last_success_label="2026-01",
-        now=_utc(2026, 6, 12),
-        timezone=TZ,
-        max_backfill=2,
-    )
-    # Feb..May missed, capped to oldest 2.
-    assert tuple(p.label for p in missed) == ("2026-02", "2026-03")
+    assert tuple(p.label for p in missed) == expected
 
 
 def test_dst_zone_month_containment() -> None:
@@ -136,13 +101,3 @@ def test_dst_zone_previous_month_rollover() -> None:
     prev = previous_monthly_period(april, "America/New_York")
     assert prev.label == "2026-03"
     assert prev.end == april.start
-
-
-def test_enumerate_rejects_bad_max_backfill() -> None:
-    with pytest.raises(ValueError):
-        enumerate_missed_periods(
-            last_success_label=None,
-            now=_utc(2026, 6, 12),
-            timezone=TZ,
-            max_backfill=0,
-        )
