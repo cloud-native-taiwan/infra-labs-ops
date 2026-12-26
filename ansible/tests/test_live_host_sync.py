@@ -186,7 +186,7 @@ class LiveHostSyncTests(unittest.TestCase):
         readme = (REPO_ROOT / "README.en.md").read_text()
 
         self.assertEqual(defaults["cephadm_release"], "umbrella")
-        self.assertEqual(defaults["cephadm_version"], "21.2.0")
+        self.assertEqual(defaults["cephadm_version"], "21.2.2")
         self.assertEqual(defaults["cephadm_repo_codename"], "trixie")
         # The role owns the whole ceph.list so stale suites cannot linger.
         repo_task = tasks[1]["ansible.builtin.copy"]
@@ -196,7 +196,7 @@ class LiveHostSyncTests(unittest.TestCase):
         self.assertIn("signed-by={{ cephadm_keyring_path }}", repo_task["content"])
         self.assertIn("umbrella", readme)
         self.assertIn("trixie", readme)
-        self.assertIn("21.2.0", readme)
+        self.assertIn("21.2.2", readme)
 
     def test_bond_template_renders_expected_values(self):
         env = Environment(

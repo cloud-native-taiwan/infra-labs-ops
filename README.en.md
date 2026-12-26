@@ -119,7 +119,7 @@ Important groups:
 
 - repo release: `umbrella`
 - package suite: `trixie`
-- target package version: `21.2.0` (matches the cluster's Umbrella release)
+- target package version: `21.2.2` (matches the cluster's Umbrella release)
 
 The role writes `/etc/apt/sources.list.d/ceph.list` as a whole file, so a stale suite line cannot linger. The release key is pinned by checksum; Ceph re-issued it in 2026 (same fingerprint) because Debian 13's apt rejects the old SHA-1 binding signatures.
 

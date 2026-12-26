@@ -1,6 +1,6 @@
 ---
 cephadm_release: umbrella
-cephadm_version: 21.2.0
+cephadm_version: 21.2.2
 cephadm_repo_codename: trixie
 cephadm_repo_url: "https://download.ceph.com/debian-{{ cephadm_release }}/"
 cephadm_key_url: "https://download.ceph.com/keys/release.asc"

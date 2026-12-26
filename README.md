@@ -119,7 +119,7 @@ ansible/private/
 
 - repo release：`umbrella`
 - package suite：`trixie`
-- 目標套件版本：`21.2.0`（與 cluster 的 Umbrella 版本一致）
+- 目標套件版本：`21.2.2`（與 cluster 的 Umbrella 版本一致）
 
 此 role 會以整個檔案的方式寫入 `/etc/apt/sources.list.d/ceph.list`，避免殘留過時的 suite。Release key 以 checksum 固定；Ceph 於 2026 年重新發布此 key（fingerprint 不變），因為 Debian 13 的 apt 拒絕舊的 SHA-1 binding signature。
 
