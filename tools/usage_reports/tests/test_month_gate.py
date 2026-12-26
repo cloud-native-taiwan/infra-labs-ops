@@ -1,8 +1,7 @@
 """Month-level checks in the orchestrator: the month summary line, unpriced
 instance reporting, and the refusal (exit 2) of a month that looks unrated.
 
-Kept apart from test_orchestrator.py (already over 900 lines); reuses its
-service and fixture builders.
+Reuses the service and fixture builders in test_orchestrator.py.
 """
 from __future__ import annotations
 
@@ -11,11 +10,10 @@ from pathlib import Path
 import pytest
 
 from usage_reports.models import ResourceKind
-from usage_reports.orchestrator import run
 from tests.test_orchestrator import (
+    _call_run,
     _make_member,
     _make_project,
-    _period,
     _resource,
     _services,
 )
@@ -24,15 +22,7 @@ from tests.test_orchestrator import (
 def _run(make_config, tmp_path: Path, projects: tuple, *, force: bool = False, **kw) -> tuple:
     config = make_config(delivery_manifest_path=str(tmp_path / "m.json"), **kw)
     cloudkitty, openstack, email = _services(projects=projects, members=(_make_member(),))
-    rc = run(
-        config=config,
-        period=_period(),
-        force=force,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
-    return rc, email
+    return _call_run(config, cloudkitty, openstack, email, force=force), email
 
 
 def test_run_no_projects_is_refused(make_config, tmp_path: Path) -> None:

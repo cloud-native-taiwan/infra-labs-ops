@@ -1,12 +1,6 @@
-# promtool unit tests for kolla/config/prometheus/libvirt-alerts.rules.
-#
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
-# These tests validate rule LOGIC -- that the miner alert fires on sustained
-# all-vCPU saturation, stays silent on a partially-loaded VM, and grafts owner
-# identity from libvirt_domain_openstack_info. They do NOT prove the exporter
-# produces these series; that was confirmed against the live exporter (see the
-# rule file header).
+# Run by ansible/tests/test_prometheus_rules.py.
+# These tests do NOT prove the exporter produces these series; that was
+# confirmed against the live exporter (see the rule file header).
 rule_files:
   - ../../../kolla/config/prometheus/libvirt-alerts.rules
 

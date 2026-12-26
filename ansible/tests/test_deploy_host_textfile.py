@@ -163,7 +163,3 @@ class RecorderScriptTests(unittest.TestCase):
         for seeds in EXPECTED_SEEDS.values():
             for task in seeds:
                 self.assertRegex(task, re.compile(r"^[a-z0-9_]+$"))
-
-
-if __name__ == "__main__":
-    unittest.main()

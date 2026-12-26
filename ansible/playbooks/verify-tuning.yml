@@ -14,7 +14,6 @@
       fs.file-max: "2097152"
       fs.inotify.max_user_instances: "8192"
       fs.inotify.max_user_watches: "1048576"
-    expected_sysctl_existing:
       net.core.rmem_max: "67108864"
       net.core.wmem_max: "67108864"
       net.core.somaxconn: "32768"
@@ -22,38 +21,21 @@
       net.ipv4.ip_nonlocal_bind: "1"
       net.ipv4.tcp_mtu_probing: "1"
   tasks:
-    # --- Sysctl verification ---
-    - name: "Sysctl: read new tuning values"
+    - name: "Sysctl: read values"
       ansible.builtin.command: sysctl -n {{ item.key }}
       loop: "{{ expected_sysctl | dict2items }}"
-      register: sysctl_new_results
+      register: sysctl_results
       changed_when: false
 
-    - name: "Sysctl: assert new tuning values"
+    - name: "Sysctl: assert expected values"
       ansible.builtin.assert:
         that: item.stdout | trim == expected_sysctl[item.item.key]
         fail_msg: "{{ item.item.key }} = {{ item.stdout | trim }} (expected {{ expected_sysctl[item.item.key] }})"
         success_msg: "{{ item.item.key }} = {{ item.stdout | trim }}"
-      loop: "{{ sysctl_new_results.results }}"
+      loop: "{{ sysctl_results.results }}"
       loop_control:
         label: "{{ item.item.key }}"
 
-    - name: "Sysctl: read existing values (regression check)"
-      ansible.builtin.command: sysctl -n {{ item.key }}
-      loop: "{{ expected_sysctl_existing | dict2items }}"
-      register: sysctl_existing_results
-      changed_when: false
-
-    - name: "Sysctl: assert existing values unchanged"
-      ansible.builtin.assert:
-        that: item.stdout | trim == expected_sysctl_existing[item.item.key]
-        fail_msg: "REGRESSION: {{ item.item.key }} = {{ item.stdout | trim }} (expected {{ expected_sysctl_existing[item.item.key] }})"
-        success_msg: "{{ item.item.key }} = {{ item.stdout | trim }}"
-      loop: "{{ sysctl_existing_results.results }}"
-      loop_control:
-        label: "{{ item.item.key }}"
-
-    # --- NVMe verification ---
     - name: "NVMe: discover devices"
       ansible.builtin.find:
         paths: /sys/block
@@ -66,34 +48,30 @@
         src: "/sys/block/{{ item.path | basename }}/queue/scheduler"
       loop: "{{ nvme_verify_devices.files }}"
       register: nvme_schedulers
-      when: nvme_verify_devices.files | length > 0
 
     - name: "NVMe: assert scheduler is none"
       ansible.builtin.assert:
         that: "'[none]' in (item.content | b64decode)"
         fail_msg: "{{ item.item.path | basename }} scheduler: {{ item.content | b64decode | trim }}"
         success_msg: "{{ item.item.path | basename }} scheduler: [none]"
-      loop: "{{ nvme_schedulers.results | default([]) }}"
+      loop: "{{ nvme_schedulers.results }}"
       loop_control:
-        label: "{{ item.item.path | basename | default('n/a') }}"
-      when: nvme_verify_devices.files | length > 0
+        label: "{{ item.item.path | basename }}"
 
     - name: "NVMe: read readahead"
       ansible.builtin.slurp:
         src: "/sys/block/{{ item.path | basename }}/queue/read_ahead_kb"
       loop: "{{ nvme_verify_devices.files }}"
       register: nvme_readaheads
-      when: nvme_verify_devices.files | length > 0
 
     - name: "NVMe: assert readahead is 0"
       ansible.builtin.assert:
         that: (item.content | b64decode | trim) == "0"
         fail_msg: "{{ item.item.path | basename }} read_ahead_kb: {{ item.content | b64decode | trim }}"
         success_msg: "{{ item.item.path | basename }} read_ahead_kb: 0"
-      loop: "{{ nvme_readaheads.results | default([]) }}"
+      loop: "{{ nvme_readaheads.results }}"
       loop_control:
-        label: "{{ item.item.path | basename | default('n/a') }}"
-      when: nvme_verify_devices.files | length > 0
+        label: "{{ item.item.path | basename }}"
 
     - name: "NVMe: check udev rule exists"
       ansible.builtin.stat:
@@ -106,7 +84,6 @@
         fail_msg: "/etc/udev/rules.d/99-nvme-ceph.rules not found"
         success_msg: "NVMe udev rule deployed"
 
-    # --- THP verification ---
     - name: "THP: read enabled"
       ansible.builtin.slurp:
         src: /sys/kernel/mm/transparent_hugepage/enabled
@@ -140,62 +117,29 @@
         fail_msg: "/etc/tmpfiles.d/99-thp.conf not found"
         success_msg: "THP tmpfiles.d deployed"
 
-    # --- Ring buffer verification ---
-    - name: "Ring: get current settings for interface1"
+    - name: "Ring: get current settings"
       ansible.builtin.shell: |
-        ethtool -g {{ interface1 }} 2>/dev/null
-      register: ring_info_1
+        ethtool -g {{ item }} 2>/dev/null
+      loop:
+        - "{{ interface1 }}"
+        - "{{ interface2 }}"
+      register: ring_info
       changed_when: false
       failed_when: false
 
-    - name: "Ring: parse max and current RX/TX for interface1"
-      ansible.builtin.set_fact:
-        ring1_max_rx: "{{ ring_info_1.stdout | regex_search('Pre-set maximums:[\\s\\S]*?RX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring1_cur_rx: "{{ ring_info_1.stdout | regex_search('Current hardware settings:[\\s\\S]*?RX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring1_max_tx: "{{ ring_info_1.stdout | regex_search('Pre-set maximums:[\\s\\S]*?TX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring1_cur_tx: "{{ ring_info_1.stdout | regex_search('Current hardware settings:[\\s\\S]*?TX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-
-    - name: "Ring: assert interface1 RX at max"
+    # item.0 is one interface's ethtool result, item.1 is RX or TX.
+    - name: "Ring: assert RX and TX at max"
       ansible.builtin.assert:
-        that: ring1_cur_rx == ring1_max_rx
-        fail_msg: "{{ interface1 }} RX: {{ ring1_cur_rx }} (max: {{ ring1_max_rx }})"
-        success_msg: "{{ interface1 }} RX: {{ ring1_cur_rx }} (max)"
-      when: ring1_max_rx != "0"
-
-    - name: "Ring: assert interface1 TX at max"
-      ansible.builtin.assert:
-        that: ring1_cur_tx == ring1_max_tx
-        fail_msg: "{{ interface1 }} TX: {{ ring1_cur_tx }} (max: {{ ring1_max_tx }})"
-        success_msg: "{{ interface1 }} TX: {{ ring1_cur_tx }} (max)"
-      when: ring1_max_tx != "0"
-
-    - name: "Ring: get current settings for interface2"
-      ansible.builtin.shell: |
-        ethtool -g {{ interface2 }} 2>/dev/null
-      register: ring_info_2
-      changed_when: false
-      failed_when: false
-
-    - name: "Ring: parse max and current RX/TX for interface2"
-      ansible.builtin.set_fact:
-        ring2_max_rx: "{{ ring_info_2.stdout | regex_search('Pre-set maximums:[\\s\\S]*?RX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring2_cur_rx: "{{ ring_info_2.stdout | regex_search('Current hardware settings:[\\s\\S]*?RX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring2_max_tx: "{{ ring_info_2.stdout | regex_search('Pre-set maximums:[\\s\\S]*?TX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-        ring2_cur_tx: "{{ ring_info_2.stdout | regex_search('Current hardware settings:[\\s\\S]*?TX:\\s+(\\d+)', '\\1') | first | default('0') }}"
-
-    - name: "Ring: assert interface2 RX at max"
-      ansible.builtin.assert:
-        that: ring2_cur_rx == ring2_max_rx
-        fail_msg: "{{ interface2 }} RX: {{ ring2_cur_rx }} (max: {{ ring2_max_rx }})"
-        success_msg: "{{ interface2 }} RX: {{ ring2_cur_rx }} (max)"
-      when: ring2_max_rx != "0"
-
-    - name: "Ring: assert interface2 TX at max"
-      ansible.builtin.assert:
-        that: ring2_cur_tx == ring2_max_tx
-        fail_msg: "{{ interface2 }} TX: {{ ring2_cur_tx }} (max: {{ ring2_max_tx }})"
-        success_msg: "{{ interface2 }} TX: {{ ring2_cur_tx }} (max)"
-      when: ring2_max_tx != "0"
+        that: _ring_cur == _ring_max
+        fail_msg: "{{ item.0.item }} {{ item.1 }}: {{ _ring_cur }} (max: {{ _ring_max }})"
+        success_msg: "{{ item.0.item }} {{ item.1 }}: {{ _ring_cur }} (max)"
+      vars:
+        _ring_max: "{{ item.0.stdout | regex_search('Pre-set maximums:[\\s\\S]*?' ~ item.1 ~ ':\\s+(\\d+)', '\\1') | first | default('0') }}"
+        _ring_cur: "{{ item.0.stdout | regex_search('Current hardware settings:[\\s\\S]*?' ~ item.1 ~ ':\\s+(\\d+)', '\\1') | first | default('0') }}"
+      loop: "{{ ring_info.results | product(['RX', 'TX']) | list }}"
+      loop_control:
+        label: "{{ item.0.item }} {{ item.1 }}"
+      when: _ring_max != "0"
 
     - name: "Ring: check if-up.d script exists"
       ansible.builtin.stat:
@@ -222,25 +166,14 @@
         src: "{{ globals_path }}"
       register: globals_content
 
-    # Queue types are not set in globals.yml: kolla-ansible >= 2025.1 ignores
-    # the old om_enable_rabbitmq_*quorum* toggles (tests/test_kolla_structure.py
-    # keeps them out). global.conf below is the real reply-queue override, and
-    # the live play checks that service queues are quorum.
-    - name: "RabbitMQ config: stat global oslo.messaging override"
-      ansible.builtin.stat:
-        path: "{{ globals_path | dirname }}/config/global.conf"
-      register: rabbitmq_global_conf
-
     - name: "RabbitMQ config: read global oslo.messaging override"
       ansible.builtin.slurp:
         src: "{{ globals_path | dirname }}/config/global.conf"
       register: rabbitmq_global_conf_content
-      when: rabbitmq_global_conf.stat.exists
 
     - name: "RabbitMQ config: assert rendered service override disables transient quorum"
       ansible.builtin.assert:
         that:
-          - rabbitmq_global_conf.stat.exists
           - "'rabbit_transient_quorum_queue = false' in (rabbitmq_global_conf_content.content | b64decode)"
         fail_msg: "config/global.conf must override rabbit_transient_quorum_queue to false because every Kolla service template renders true directly"
         success_msg: "config/global.conf disables rabbit_transient_quorum_queue"
@@ -248,7 +181,6 @@
     - name: "RabbitMQ config: assert queue manager disabled (reply queue collisions)"
       ansible.builtin.assert:
         that:
-          - rabbitmq_global_conf.stat.exists
           - "'use_queue_manager = false' in (rabbitmq_global_conf_content.content | b64decode)"
         fail_msg: "config/global.conf must set use_queue_manager = false; shared reply queue names drop RPC replies (oslo.messaging bug #2110957)"
         success_msg: "config/global.conf disables use_queue_manager"
@@ -303,7 +235,7 @@
              | rejectattr('name', 'search', '_fanout')
              | rejectattr('type', 'equalto', 'quorum')
              | list }}
-      when: rmq_queues is not skipped and rmq_queues.rc == 0
+      when: rmq_queues is not skipped
 
     - name: "RabbitMQ live: report queue type distribution"
       ansible.builtin.debug:
@@ -334,37 +266,29 @@
     - name: "RabbitMQ live: report cluster members"
       ansible.builtin.debug:
         msg: "RabbitMQ cluster nodes: {{ (rmq_cluster.stdout | from_json).running_nodes | default([]) }}"
-      when: rmq_cluster is not skipped and rmq_cluster.rc == 0
+      when: rmq_cluster is not skipped
 
 - name: "Verify MariaDB backup timers"
   hosts: deploy_host
   become: true
   gather_facts: false
   tasks:
-    - name: "Backup: check full backup timer"
+    - name: "Backup: check backup timers"
       ansible.builtin.systemd:
-        name: mariadb-backup-full.timer
-      register: backup_full_timer
+        name: "{{ item }}"
+      loop:
+        - mariadb-backup-full.timer
+        - mariadb-backup-incremental.timer
+      register: backup_timers
       changed_when: false
 
-    - name: "Backup: assert full backup timer active"
+    - name: "Backup: assert backup timers active"
       ansible.builtin.assert:
         that:
-          - backup_full_timer.status.ActiveState == "active"
-          - backup_full_timer.status.UnitFileState == "enabled"
-        fail_msg: "mariadb-backup-full.timer not active/enabled"
-        success_msg: "mariadb-backup-full.timer active and enabled"
-
-    - name: "Backup: check incremental backup timer"
-      ansible.builtin.systemd:
-        name: mariadb-backup-incremental.timer
-      register: backup_incr_timer
-      changed_when: false
-
-    - name: "Backup: assert incremental backup timer active"
-      ansible.builtin.assert:
-        that:
-          - backup_incr_timer.status.ActiveState == "active"
-          - backup_incr_timer.status.UnitFileState == "enabled"
-        fail_msg: "mariadb-backup-incremental.timer not active/enabled"
-        success_msg: "mariadb-backup-incremental.timer active and enabled"
+          - item.status.ActiveState == "active"
+          - item.status.UnitFileState == "enabled"
+        fail_msg: "{{ item.item }} not active/enabled"
+        success_msg: "{{ item.item }} active and enabled"
+      loop: "{{ backup_timers.results }}"
+      loop_control:
+        label: "{{ item.item }}"

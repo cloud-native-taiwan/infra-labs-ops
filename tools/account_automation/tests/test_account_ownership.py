@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
+from account_automation.processors import approved
 from account_automation.services import keystone_accounts
 from account_automation.services.keystone_accounts import (
     MANAGED_PROJECT_TAG,
     UnmanagedAccountError,
 )
+from account_automation.services.openstack_service import IncompleteDeletionError
 
 
 ALICE_USER = SimpleNamespace(id="user-1", name="alice")
@@ -22,8 +25,7 @@ GROUP = SimpleNamespace(id="group-1", name="alice")
 
 
 @pytest.fixture
-def conn(mock_conn: MagicMock) -> MagicMock:
-    mock_conn.identity.validate_user_has_project_role.return_value = False
+def conn(mock_conn: MagicMock, keystone_roles: set[str]) -> MagicMock:
     return mock_conn
 
 
@@ -158,10 +160,6 @@ class TestDestructivePathsRefuseUntagged:
 
         conn.identity.update_user.assert_not_called()
 
-    def test_project_exists_refuses(self, service) -> None:
-        with pytest.raises(UnmanagedAccountError):
-            service.project_exists("alice")
-
 
 class TestUserWithoutProject:
     @pytest.fixture(autouse=True)
@@ -181,15 +179,55 @@ class TestUserWithoutProject:
         assert (preview.user_found, preview.project_found) == (False, False)
 
 
-class TestManagedAccountAllowed:
-    def test_project_exists_true_for_tagged(self, service, conn) -> None:
+class TestAccountExists:
+    @pytest.mark.parametrize(
+        ("users", "projects", "expected"),
+        [([], [], False), ([], [TAGGED], True), ([ALICE_USER], [TAGGED], True)],
+        ids=["absent", "project-only", "user-and-project"],
+    )
+    def test_managed_or_absent(self, service, conn, users, projects, expected) -> None:
+        conn.identity.users.return_value = users
+        conn.identity.projects.return_value = projects
+
+        assert service.account_exists("alice") is expected
+
+    @pytest.mark.parametrize(
+        ("users", "projects"), [([ALICE_USER], []), ([], [UNTAGGED])],
+        ids=["user-no-project", "untagged-project"],
+    )
+    def test_refuses_foreign_objects(self, service, conn, users, projects) -> None:
+        conn.identity.users.return_value = users
+        conn.identity.projects.return_value = projects
+
+        with pytest.raises(UnmanagedAccountError):
+            service.account_exists("alice")
+
+    def test_leftover_of_an_incomplete_deletion_is_not_given_to_a_new_row(
+        self, service, conn, make_row, make_config, mocker
+    ) -> None:
+        conn.identity.users.return_value = [ALICE_USER]
         conn.identity.projects.return_value = [TAGGED]
+        conn.identity.delete_user.side_effect = lambda *_, **__: setattr(
+            conn.identity.users, "return_value", []
+        )
+        conn.block_storage.volumes.return_value = [SimpleNamespace(id="v1", name="private")]
+        conn.block_storage.delete_volume.side_effect = RuntimeError("busy")
+        with pytest.raises(IncompleteDeletionError):
+            service.delete_user_and_project("alice")
+        create = mocker.spy(service, "create_user_and_project")
+        email = MagicMock()
 
-        assert service.project_exists("alice") is True
+        result = approved.process(
+            make_row(username="alice"), date(2026, 3, 25), make_config(), service, email
+        )
 
-    def test_project_exists_false_when_absent(self, service) -> None:
-        assert service.project_exists("alice") is False
+        assert result.success is False
+        create.assert_not_called()
+        email.send_welcome_email.assert_not_called()
+        conn.identity.delete_project.assert_not_called()
 
+
+class TestManagedAccountAllowed:
     def test_set_user_enabled_on_managed_account(self, service, conn) -> None:
         conn.identity.users.return_value = [ALICE_USER]
         conn.identity.projects.return_value = [TAGGED]

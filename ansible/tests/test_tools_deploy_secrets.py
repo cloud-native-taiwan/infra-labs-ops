@@ -18,9 +18,7 @@ import shlex
 import unittest
 from pathlib import Path
 
-from ansible.parsing.dataloader import DataLoader
-from ansible.template import Templar, trust_as_template
-from conftest import evaluate, load_yaml, trusted
+from conftest import evaluate, load_yaml, render, trusted
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = ANSIBLE_DIR.parent
@@ -64,12 +62,6 @@ def _compose_service(tool: str) -> dict:
     return service
 
 
-def _render(template: str, variables: dict) -> str:
-    return Templar(loader=DataLoader(), variables=variables).template(
-        trust_as_template(template)
-    )
-
-
 def _rsync_tokens(tool: str) -> list[str]:
     play = _play(tool)
     variables = {
@@ -78,7 +70,7 @@ def _rsync_tokens(tool: str) -> list[str]:
         "inventory_hostname": "deploy-host",
     }
     task = _task(play, "Sync tool source to deploy host")
-    return shlex.split(_render(task["ansible.builtin.shell"], variables))
+    return shlex.split(render(task["ansible.builtin.command"], variables))
 
 
 def _excludes(tokens: list[str]) -> set[str]:
@@ -154,7 +146,7 @@ class ToolsDeploySecretsTests(unittest.TestCase):
             self.assertEqual(compose["environment"]["IMAGE_TAG"], "{{ tools_image_tag }}", tool)
             for env_changed in (False, True):
                 for secret_changed in (False, True):
-                    cmd = _render(compose["ansible.builtin.command"]["cmd"], {
+                    cmd = render(compose["ansible.builtin.command"]["cmd"], {
                         env_copy["register"]: {"changed": env_changed},
                         secret_copy["register"]: {"changed": secret_changed},
                     })
@@ -163,7 +155,7 @@ class ToolsDeploySecretsTests(unittest.TestCase):
                     self.assertEqual(
                         "--force-recreate" in cmd.split(), env_changed or secret_changed, case
                     )
-            forced = _render(compose["ansible.builtin.command"]["cmd"], {
+            forced = render(compose["ansible.builtin.command"]["cmd"], {
                 env_copy["register"]: {"changed": False},
                 secret_copy["register"]: {"changed": False},
                 "tools_force_recreate": "true",
@@ -177,7 +169,3 @@ class ToolsDeploySecretsTests(unittest.TestCase):
                 evaluate(compose["changed_when"], {"compose_result": {"stderr": "Recreated"}}),
                 tool,
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

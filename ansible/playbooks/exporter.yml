@@ -25,4 +25,4 @@
         devices:
           - /dev/ipmi0:/dev/ipmi0
         command: "--web.listen-address {{ bond0_1113_ip }}:9290"
-      when: bond0_1113.rc == 0 and (bond0_1113_ip | default('') | length > 0)
+      when: bond0_1113.rc == 0 and bond0_1113_ip | length > 0

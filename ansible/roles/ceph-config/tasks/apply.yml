@@ -8,32 +8,19 @@
         state: directory
         mode: "0750"
 
-    - name: Snapshot pre-apply Ceph config
-      ansible.builtin.command:
-        argv:
-          - cephadm
-          - shell
-          - --
-          - ceph
-          - config
-          - dump
-          - --format
-          - json
-      register: _ceph_pre_apply_dump
-      changed_when: false
-      # Raw dump carries live secret values; keep it out of stdout/CI logs.
-      no_log: true
+    # Dump again: the snapshot is the rollback record, so it must show the
+    # config right before the apply, not at audit time.
+    - name: Reload live Ceph config for the pre-apply snapshot
+      ansible.builtin.import_tasks: config-dump.yml
 
     - name: Build redacted pre-apply snapshot
       ansible.builtin.set_fact:
         _ceph_snapshot_redacted: >-
           {{
-            (_dump | rejectattr('name', 'search', ceph_config_secret_option_pattern) | list)
-            + (_dump | selectattr('name', 'search', ceph_config_secret_option_pattern)
+            (ceph_live_config | rejectattr('name', 'search', ceph_config_secret_option_pattern) | list)
+            + (ceph_live_config | selectattr('name', 'search', ceph_config_secret_option_pattern)
               | map('combine', {'value': '<redacted>'}) | list)
           }}
-      vars:
-        _dump: "{{ _ceph_pre_apply_dump.stdout | from_json }}"
       no_log: true
 
     - name: Write pre-apply Ceph config snapshot

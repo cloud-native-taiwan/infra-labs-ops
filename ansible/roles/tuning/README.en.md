@@ -28,7 +28,7 @@ Defined in `group_vars/all.yml` under `sysctl_config`, deployed by `roles/base` 
 
 ### vm.zone_reclaim_mode = 0
 
-**Problem:** AMD CPUs have multiple NUMA nodes. By default, when a local NUMA node runs low on free memory, the kernel aggressively reclaims (evicts) cached pages from that node rather than allocating from a remote node.
+**Problem:** AMD CPUs have multiple NUMA nodes. When `vm.zone_reclaim_mode` is non-zero and a local NUMA node runs low on free memory, the kernel reclaims (evicts) cached pages from that node before allocating from a remote node. The kernel default is already 0; it is pinned here on purpose.
 
 **Impact:** Ceph OSD's BlueStore cache and QEMU's disk cache get repeatedly evicted and re-read from NVMe, causing random latency spikes (tail latency). Operations that should take <1ms can spike to 10-50ms.
 
@@ -60,7 +60,7 @@ Defined in `group_vars/all.yml` under `sysctl_config`, deployed by `roles/base` 
 
 **Problem:** OVN uses conntrack for security group rules and NAT. Every VM network connection creates a conntrack entry.
 
-**Default:** Usually 65536.
+**Default:** 262144 on hosts with more than 4 GiB of RAM.
 
 **Risk:** Multiple VMs running web servers can generate thousands of entries. When the conntrack table fills, **new connections are silently dropped** with no error visible to the VM, just timeouts. This is one of the hardest problems to debug in OpenStack networking.
 
@@ -128,10 +128,6 @@ Files: `tasks/ring_buffers.yml`, `templates/ring-buffers.j2`
 
 **Error handling:** If the driver doesn't support ring buffer changes, the task logs a warning instead of failing silently.
 
-## Ceph OSD Memory Configuration
-
-Ceph OSD memory management has been moved to the [`ceph-config`](../ceph-config/README.en.md) role.
-
 ## File Structure
 
 ```
@@ -141,6 +137,7 @@ ansible/roles/tuning/
     nvme.yml            # NVMe I/O scheduler + readahead
     thp.yml             # Transparent Hugepages
     ring_buffers.yml    # NIC ring buffer maximization
+    ring_buffers_interface.yml  # included by ring_buffers.yml for each bond slave
   files/
     99-nvme-ceph.rules  # NVMe udev rule (boot persistence)
     99-thp.conf         # THP tmpfiles.d (boot persistence)

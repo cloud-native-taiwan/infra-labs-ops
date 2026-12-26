@@ -1,11 +1,4 @@
-"""Environment-variable readers shared by the tools' config loaders.
-
-All operational tools read configuration from ``INFRA_LABS_``-prefixed
-environment variables with the same empty-string-is-absent semantics. Each tool
-keeps its own ``AppConfig`` dataclass and ``load_config`` (which calls
-``load_dotenv`` and applies tool-specific validation); these primitives provide
-the shared read/coerce behavior.
-"""
+"""Environment-variable readers shared by the tools' config loaders."""
 from __future__ import annotations
 
 from os import getenv

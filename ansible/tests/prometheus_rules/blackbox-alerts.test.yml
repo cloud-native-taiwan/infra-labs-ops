@@ -1,11 +1,10 @@
 # promtool unit tests for kolla/config/prometheus/blackbox-alerts.rules.
 #
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # These tests validate rule LOGIC -- the cert-expiry bands and the probe-failure
 # alert -- against the blackbox exporter's standard metric names. They do NOT
 # prove the probe is configured; that requires the globals endpoints list and a
-# reconfigure (see the rule file header, R1/R2 metric-drift guard).
+# reconfigure (see the DEPLOY-TIME WIRING note in the rule file header).
 #
 # time() in promtool returns the evaluation time in seconds since epoch 0, so a
 # series value V read at eval_time T means "expires in V - T seconds". Values
@@ -112,10 +111,8 @@ tests:
               summary: "Public endpoint probe failing (https://openstack.cloudnative.tw)"
               description: "The blackbox HTTPS probe for this public endpoint has failed for over 5 minutes (connection, TLS, DNS, or non-2xx status). The endpoint is likely unreachable to users."
 
-  # Kolla's auto-generated Skyline probes (module os_endpoint) always fail: the
-  # module demands a "versions" body Skyline never serves (apiserver / is 404,
-  # console / is HTML). They are excluded; the skyline_public http_2xx probe
-  # (console proxy -> apiserver /docs) covers Skyline and still fires.
+  # Kolla's own Skyline probes stay silent, skyline_public still fires (why: see
+  # the rule file).
   - interval: 1m
     input_series:
       - series: 'probe_success{instance="http://192.168.113.252:9998",job="blackbox_exporter",service="skyline_apiserver_internal"}'

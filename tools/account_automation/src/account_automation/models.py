@@ -68,11 +68,9 @@ RESOURCE_FIELDS: tuple[tuple[str, str], ...] = (
 @dataclass(frozen=True)
 class SheetRow:
     row_number: int
-    timestamp: str
     name: str
     username: str
     email: str
-    purpose: str
     duration_raw: str
     quota: ResourceQuota
     status: Status | None
@@ -92,11 +90,13 @@ class RowUpdate:
     # serializer cannot otherwise write an empty value). Renewal uses this to
     # re-arm the warning cycle.
     clear_expiry_email_sent_at: bool = False
+    # Same for DeletePreviewSentAt. Set by the orchestrator, not by processors.
+    clear_delete_preview_sent_at: bool = False
 
 
 @dataclass(frozen=True)
 class ProcessingResult:
-    row: SheetRow
+    row: "SheetRow | InvalidRow"
     update: RowUpdate | None
     success: bool
     message: str
@@ -106,24 +106,27 @@ class ProcessingResult:
         return cls(row=row, update=None, success=True, message="")
 
     @classmethod
-    def failure(cls, row: SheetRow, message: str) -> "ProcessingResult":
+    def failure(cls, row: "SheetRow | InvalidRow", message: str) -> "ProcessingResult":
         return cls(row=row, update=None, success=False, message=message)
 
 
 @dataclass(frozen=True)
 class InvalidRow:
-    """A sheet row that must not be acted on: unparseable, or failed validation.
+    """A sheet row that must not be acted on.
 
     Repositories return one in place of a SheetRow when a cell cannot be
-    parsed; the orchestrator also builds one for a row that fails validation.
-    It carries only what is needed to gate and report it, so it cannot be
-    handed to a processor by mistake.
+    parsed; the orchestrator also builds one for a row that fails validation
+    or shares its username with another row.
+    It carries only what is needed to gate and report it and to clear a stale
+    delete preview, so it cannot be handed to a processor by mistake.
     """
 
     row_number: int
     username: str
     status: Status | None
     reason: str
+    # The DeletePreviewSentAt cell is not empty (it may still not hold a date).
+    has_delete_preview: bool = False
 
 
 @dataclass(frozen=True)

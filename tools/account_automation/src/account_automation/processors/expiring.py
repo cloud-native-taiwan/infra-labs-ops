@@ -13,8 +13,6 @@ def process(
     openstack: OpenStackService,
     email: EmailService,
 ) -> ProcessingResult:
-    del email
-
     if row.status != Status.EXPIRING:
         return ProcessingResult.skip(row)
 

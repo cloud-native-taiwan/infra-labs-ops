@@ -1,20 +1,4 @@
-"""``period-reconcile`` CLI -- the supercronic-facing entry point.
-
-Usage (as wired into a crontab / entrypoint)::
-
-    period-reconcile \
-        --job usage-reports \
-        --watermark /var/lib/usage-reports/reconcile-watermark.json \
-        --lock /tmp/usage-reports-reconcile.lock \
-        --timezone Asia/Taipei \
-        --max-backfill 6 \
-        -- /usr/local/bin/usage-reports generate --month {period}
-
-Everything after ``--`` is the wrapped job's command template. The literal
-token ``{period}`` is substituted with each missed period's label (e.g.
-``2026-05``) before the command is run as a subprocess. The subprocess exit
-code flows straight into the 0/2/1 contract.
-"""
+"""``period-reconcile`` CLI -- the supercronic-facing entry point."""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +8,8 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from period_reconcile.lock import LockHeld, reconcile_lock
+from infra_labs_common.lock import LockHeld, exclusive_lock
+
 from period_reconcile.logging_config import configure_logging
 from period_reconcile.metrics import write_metrics
 from period_reconcile.periods import Period
@@ -60,7 +45,7 @@ def main(argv: Sequence[str] | None = None, _now: datetime | None = None) -> int
     # _now is a test-only injection seam; production always uses the clock.
     now = _now if _now is not None else datetime.now(UTC)
     try:
-        with reconcile_lock(args.lock):
+        with exclusive_lock(args.lock):
             outcome = reconcile(
                 job=args.job,
                 watermark_path=args.watermark,
@@ -73,10 +58,13 @@ def main(argv: Sequence[str] | None = None, _now: datetime | None = None) -> int
             # overwritten by this (older) one.
             if args.metrics_file:
                 _publish_metrics(args.metrics_file, args.job, outcome.pending, _now)
-    except LockHeld as exc:
+    except LockHeld:
         # Another reconcile is in progress: this is expected (hourly tick
         # overlapping a boot run). Exit 0 -- the other pass owns the work.
-        LOGGER.info("%s; exiting 0 (another reconcile owns this pass)", exc)
+        LOGGER.info(
+            "reconcile already running (lock %s); exiting 0 (another reconcile owns this pass)",
+            args.lock,
+        )
         return EXIT_OK
 
     LOGGER.info(
@@ -152,7 +140,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="-- <command ...> with a {period} placeholder for the period label.",
     )
 
-    parsed = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+    parsed = parser.parse_args(argv)
     # argparse.REMAINDER keeps the leading '--'; strip it for a clean argv.
     if parsed.command and parsed.command[0] == "--":
         parsed.command = parsed.command[1:]

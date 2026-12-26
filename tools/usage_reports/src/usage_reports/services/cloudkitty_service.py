@@ -62,9 +62,7 @@ class CloudKittyService(Protocol):
         self, period: ReportPeriod, project_id: str | None = None
     ) -> tuple[ProjectUsage, ...]: ...
 
-    def get_scope_last_processed(
-        self, project_id: str | None = None
-    ) -> dict[str, datetime | None]: ...
+    def get_scope_last_processed(self) -> dict[str, datetime | None]: ...
 
 
 class CloudKittyServiceImpl:
@@ -76,8 +74,9 @@ class CloudKittyServiceImpl:
     def _resolve_base_url(self) -> str:
         if self._config.cloudkitty_endpoint_override:
             return self._config.cloudkitty_endpoint_override.rstrip("/")
-        # Honour the cloud's configured interface preference rather than
-        # forcing 'public'. Some clouds publish rating only on 'internal'.
+        # keystoneauth defaults to the 'public' interface here, whatever the
+        # cloud config says; a cloud with rating only on 'internal' needs the
+        # endpoint override.
         endpoint = self._conn.session.get_endpoint(service_type="rating")
         if not endpoint:
             raise RuntimeError(
@@ -129,16 +128,12 @@ class CloudKittyServiceImpl:
 
         return rows
 
-    def get_scope_last_processed(
-        self, project_id: str | None = None
-    ) -> dict[str, datetime | None]:
+    def get_scope_last_processed(self) -> dict[str, datetime | None]:
         params: dict[str, Any] = {"limit": SCOPE_PAGE_SIZE}
-        if project_id is not None:
-            params["project_id"] = project_id
 
         # /v2/scope is paginated (CloudKitty defaults to 100 rows) and returns
-        # no `total`. Reading one page let a lagging scope on a later page go
-        # unseen, so the gate passed early and that project was under-billed.
+        # no `total`. A missed page can hide a lagging scope, so the gate would
+        # pass early and under-bill that project.
         results: list[dict[str, Any]] = []
         # Bounded: a server that ignored `offset` would return full pages
         # forever and hang the run while it holds the reconcile lock.
@@ -150,7 +145,6 @@ class CloudKittyServiceImpl:
             if len(page) < SCOPE_PAGE_SIZE:
                 break
         else:
-            # ValueError: permanent under STANDARD_RETRY, so this fails fast.
             raise ValueError(
                 f"/v2/scope returned over {SCOPE_MAX_PAGES} full pages; "
                 "is the server ignoring offset?"
@@ -188,7 +182,6 @@ class CloudKittyServiceImpl:
         columns = body.get("columns", [])
         results = body.get("results", [])
         rows = [dict(zip(columns, row, strict=False)) for row in results]
-        # `total` may be absent; get_summary's loop handles None.
         return rows, body.get("total")
 
     @STANDARD_RETRY
@@ -211,25 +204,13 @@ class CloudKittyServiceImpl:
                 "CloudKitty rejected the request as Unauthorized; the service "
                 "account is missing the rating:rating:get_all role."
             ) from exc
-        # Keystoneauth's default raise_exc=True converts 4xx/5xx into
-        # exceptions before returning, but tests mock session.get
-        # directly. Keep the status-code branch as a defensive guard.
-        if response.status_code == 401:
-            raise PermissionError(
-                "CloudKitty returned 401: credentials missing rating:rating:get_all role"
-            )
         response.raise_for_status()
         body: dict[str, Any] = response.json()
         return body
 
 
 def _slower_scope_ts(a: datetime | None, b: datetime | None) -> datetime | None:
-    """Fold two sharded state rows for one scope into the slower timestamp.
-
-    A null means a shard has never processed the scope, so it dominates: the
-    scope is not ready until every shard reports a concrete time. Otherwise the
-    earlier (minimum) timestamp wins so the gate waits for the slowest shard.
-    """
+    """Fold two sharded state rows for one scope into the slower timestamp."""
     if a is None or b is None:
         return None
     return min(a, b)
@@ -262,32 +243,10 @@ def _group_into_projects(
     per_resource_rows: Iterable[dict[str, Any]],
     aggregate_rows: Iterable[dict[str, Any]],
 ) -> tuple[ProjectUsage, ...]:
-    """Merge per-resource and project-aggregate summary rows into ProjectUsage.
-
-    Every row carries `tenant_id`, `type`, `qty`, `rate`, `begin`, `end` keys
-    (the columns CloudKitty returned). Per-resource rows additionally carry a
-    `uuid` (the instance resource id); aggregate rows do not. `tenant_id` is the
-    project id -- see the collector config note on this module's groupby keys.
-
-    `per_resource_rows` (groupby tenant_id/type/uuid) yields one line item per
-    resource for the kinds in PER_RESOURCE_KINDS. `aggregate_rows` (groupby
-    tenant_id/type) yields one project-level line item per remaining kind --
-    storage chiefly, whose metric has no `uuid` to itemise on. Aggregate rows
-    for per-resource kinds are skipped to avoid double counting their cost.
-    """
+    """Merge per-resource and project-aggregate summary rows into ProjectUsage."""
     buckets: dict[str, list[ResourceCost]] = {}
-    _accumulate(
-        buckets,
-        per_resource_rows,
-        keep=lambda k: k in PER_RESOURCE_KINDS,
-        resource_id_key=RESOURCE_ID_KEY,
-    )
-    _accumulate(
-        buckets,
-        aggregate_rows,
-        keep=lambda k: k not in PER_RESOURCE_KINDS,
-        resource_id_key=None,
-    )
+    _accumulate(buckets, per_resource_rows, keep=lambda k: k in PER_RESOURCE_KINDS)
+    _accumulate(buckets, aggregate_rows, keep=lambda k: k not in PER_RESOURCE_KINDS)
     return tuple(
         ProjectUsage(project_id=pid, project_name="", resources=tuple(buckets[pid]))
         for pid in sorted(buckets)
@@ -299,12 +258,10 @@ def _accumulate(
     rows: Iterable[dict[str, Any]],
     *,
     keep: Callable[[ResourceKind], bool],
-    resource_id_key: str | None,
 ) -> None:
     """Bucket `rows` by tenant into `buckets`, keeping only kinds `keep` admits.
 
-    `resource_id_key` names the column holding the per-resource id (`uuid`) for
-    itemised rows, or None for aggregate rows that have no per-resource id.
+    Aggregate rows have no `uuid` column, so their resource_id is "".
     """
     for row in rows:
         kind = _coerce_kind(str(row.get("type") or ""))
@@ -313,7 +270,7 @@ def _accumulate(
         project_id = str(row.get(TENANT_ID_KEY) or "")
         if not project_id:
             continue
-        resource_id = str(row.get(resource_id_key) or "") if resource_id_key else ""
+        resource_id = str(row.get(RESOURCE_ID_KEY) or "")
         buckets.setdefault(project_id, []).append(
             _row_to_cost(row, kind, resource_id=resource_id)
         )
@@ -329,7 +286,7 @@ def _row_to_cost(
         resource_id=resource_id,
         name="" if resource_id else _project_aggregate_name(kind),
         specs="",
-        hours=round(_qty_to_hours(kind, qty), 4),
+        hours=round(_qty_to_hours(qty), 4),
         cost=round(rate, 4),
     )
 
@@ -341,15 +298,13 @@ def _project_aggregate_name(kind: ResourceKind) -> str:
 
 
 def _coerce_kind(value: str) -> ResourceKind | None:
-    if not value:
-        return None
     try:
         return ResourceKind(value)
     except ValueError:
         return None
 
 
-def _qty_to_hours(kind: ResourceKind, qty: float) -> float:
+def _qty_to_hours(qty: float) -> float:
     """Convert CloudKitty `qty` to a wall-clock-hours figure.
 
     CloudKitty sums the per-period value (here, max(value) within each
@@ -359,8 +314,7 @@ def _qty_to_hours(kind: ResourceKind, qty: float) -> float:
     dividing by 6 yields hours.
 
     For storage, qty is a sum of GiB-period samples; dividing by 6
-    yields GiB-hours, which the email template labels separately
-    (see templates/report.html). The conversion factor 6 is the number
+    yields GiB-hours. The conversion factor 6 is the number
     of 600 s periods per hour and MUST match `period = 600` in
     cloudkitty.conf — if the operator changes the period there, update
     this divisor too.

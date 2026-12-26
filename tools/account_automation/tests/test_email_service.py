@@ -10,9 +10,7 @@ ADMIN_SUBJECT = "CNTUG Infra Labs 帳號開通通知（管理員副本）"
 def test_welcome_not_resent_when_admin_notification_fails(
     make_config, make_row, mocker
 ) -> None:
-    # Regression for the retry-scoping fix: the admin notification is best-effort
-    # and lives OUTSIDE the retried unit. A transient error there must not cause
-    # the password-bearing welcome email to be re-sent.
+    # The admin copy is best-effort; its failure must not re-send the password mail (ADR-0029).
     service = ResendEmailService(make_config())
     row = make_row()
     subjects: list[str] = []
@@ -38,8 +36,6 @@ def test_welcome_not_resent_when_admin_notification_fails(
 def test_welcome_user_send_retries_on_transient_error(
     make_config, make_row, mocker
 ) -> None:
-    # The user-facing send is still retried on transient failures; the admin
-    # copy is sent once after it eventually succeeds.
     service = ResendEmailService(make_config())
     row = make_row()
     subjects: list[str] = []

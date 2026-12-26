@@ -11,7 +11,7 @@ import json
 import unittest
 from pathlib import Path
 
-from conftest import evaluate, iter_tasks, load_yaml, trusted
+from conftest import evaluate, expand_tasks, iter_tasks, load_yaml, trusted
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
 REBOOT_PLAYBOOK = ANSIBLE_DIR / "playbooks/reboot.yml"
@@ -25,7 +25,7 @@ def reboot_play() -> dict:
 
 
 def reboot_tasks() -> dict[str, dict]:
-    return {t["name"]: t for t in iter_tasks(reboot_play()["tasks"])}
+    return {t["name"]: t for t in expand_tasks(reboot_play()["tasks"])}
 
 
 def role_defaults() -> dict:
@@ -55,7 +55,7 @@ class ContainerBaselineTests(unittest.TestCase):
     def _vars(self) -> dict:
         return {
             **trusted(reboot_play()["vars"]),
-            "reboot_kolla_units_raw": {"stdout_lines": UNITS},
+            "kolla_units_raw": {"stdout_lines": UNITS},
             "reboot_running_containers_raw": {"stdout_lines": INSPECT},
         }
 
@@ -73,7 +73,7 @@ class ContainerBaselineTests(unittest.TestCase):
         self.assertEqual(sorted(units), ["fluentd", "nova_compute", "ovn_controller"])
         self.assertEqual(
             evaluate("reboot_kolla_unit_containers", {
-                **trusted(reboot_play()["vars"]), "reboot_kolla_units_raw": {"stdout_lines": []},
+                **trusted(reboot_play()["vars"]), "kolla_units_raw": {"stdout_lines": []},
             }),
             [],
         )
@@ -83,9 +83,13 @@ class ContainerBaselineTests(unittest.TestCase):
 
     def test_units_listed_and_sanity_checked_for_every_host(self) -> None:
         tasks = reboot_tasks()
-        top = [t["name"] for t in reboot_play()["tasks"]]
-        listing = next(n for n in top if tasks[n].get("register") == "reboot_kolla_units_raw")
-        argv = tasks[listing]["ansible.builtin.command"]["argv"]
+        # Outside the reboot block, and with no condition on the import.
+        top = [t for t in reboot_play()["tasks"] if "block" not in t]
+        self.assertNotIn("when", next(
+            t for t in top if t.get("ansible.builtin.import_tasks") == "tasks/kolla-units.yml"
+        ))
+        listing = next(t for t in expand_tasks(top) if t.get("register") == "kolla_units_raw")
+        argv = listing["ansible.builtin.command"]["argv"]
         self.assertIn("kolla-*-container.service", argv)
         self.assertIn("--state=enabled", argv)
         guard = next(
@@ -106,7 +110,7 @@ class ContainerBaselineTests(unittest.TestCase):
         resume = next(t for t in includes if t.get("when") == "reboot_old_kernel == reboot_target_kernel")
         self.assertIn("reboot_kolla_unit_containers", resume["vars"]["reboot_expected_containers"])
         post = next(t for t in includes if t is not resume)
-        self.assertIn("reboot_pre_containers", post["vars"]["reboot_expected_containers"])
+        self.assertIn("reboot_persistent_running", post["vars"]["reboot_expected_containers"])
         names = [t["name"] for t in top]
         self.assertLess(names.index(resume["name"]), names.index("Log skipped host"))
 
@@ -119,7 +123,7 @@ class ContainerBaselineTests(unittest.TestCase):
     def test_container_task_file_uses_expected_set(self) -> None:
         text = CONTAINER_TASKS.read_text()
         self.assertIn("reboot_expected_containers", text)
-        self.assertNotIn("reboot_pre_containers", text)
+        self.assertNotIn("reboot_persistent_running", text)
 
     def test_container_assert_rejects_a_failed_query(self) -> None:
         """An empty expected set (Ceph-only host on resume) must not pass
@@ -153,13 +157,56 @@ class FlagAndHandlerTests(unittest.TestCase):
         )
 
 
+class RebootVarsTests(unittest.TestCase):
+    def test_only_a_go_answer_passes_each_prompt(self) -> None:
+        asserts = [
+            c for t in reboot_tasks().values()
+            for c in t.get("ansible.builtin.assert", {}).get("that", []) if "user_input" in c
+        ]
+        self.assertEqual(len(asserts), 3)
+        for cond in asserts:
+            register = cond.split(".")[0]
+            for answer, ok in (("GO", True), ("g", True), ("Yes", True), ("y", True),
+                               ("", False), ("no", False), ("goo", False)):
+                variables = {**trusted(reboot_play()["vars"]), register: {"user_input": answer}}
+                self.assertIs(evaluate(cond, variables), ok, (register, answer))
+
+    def test_vm_poll_and_assert_share_the_missing_set(self) -> None:
+        poll = reboot_tasks()["Poll VMs with virsh list --name --state-running until pre-reboot set returns"]
+
+        recovered = reboot_tasks()["Assert pre-reboot VM set recovered"]["ansible.builtin.assert"]["that"]
+
+        def missing(raw: dict, pre: list[str]) -> tuple[list[str], bool]:
+            env = {**trusted(reboot_play()["vars"]), "reboot_post_vms_raw": raw, "reboot_pre_vms": pre}
+            done = evaluate(poll["until"], env) if "rc" in raw else False
+            # The poll ignores errors, so the assert is what stops the host.
+            self.assertIs(all(evaluate(cond, env) for cond in recovered), done, raw)
+            return evaluate("reboot_vm_missing", env), done
+
+        self.assertEqual(missing({"rc": 0, "stdout_lines": ["i-2 ", "i-1", ""]}, ["i-1", "i-2"]), ([], True))
+        self.assertEqual(missing({"rc": 0, "stdout_lines": ["i-2"]}, ["i-1", "i-2"]), (["i-1"], False))
+        # A failed virsh must not pass an empty pre-reboot set.
+        self.assertEqual(missing({"rc": 1, "stdout_lines": []}, []), ([], False))
+        self.assertEqual(missing({"failed": True, "msg": "Timed out"}, ["i-1"]), (["i-1"], False))
+        self.assertEqual(missing({"skipped": True}, []), ([], False))  # non-compute host
+
+    def test_pre_reboot_vms_empty_on_a_non_compute_host(self) -> None:
+        store = reboot_tasks()["Store pre-reboot VM set"]
+        self.assertNotIn("when", store)
+        expr = store["ansible.builtin.set_fact"]["reboot_pre_vms"].strip()[2:-2]
+        self.assertEqual(evaluate(expr, {"reboot_pre_vms_raw": {"skipped": True}}), [])
+        self.assertEqual(evaluate(expr, {"reboot_pre_vms_raw": {"stdout_lines": ["i-1 ", ""]}}), ["i-1"])
+
+
 class TimeoutTests(unittest.TestCase):
     def test_every_command_in_reboot_has_a_timeout(self) -> None:
-        tasks = list(iter_tasks(reboot_play()["tasks"])) + load_yaml(CONTAINER_TASKS)
+        # 0 would mean no limit in the shared files.
+        self.assertGreater(reboot_play()["vars"]["reboot_command_timeout_seconds"], 0)
+        tasks = list(expand_tasks(reboot_play()["tasks"])) + load_yaml(CONTAINER_TASKS)
         for task in tasks:
             if any(m in task for m in COMMAND_MODULES):
                 with self.subTest(task=task["name"]):
-                    self.assertIn("timeout", task)
+                    self.assertIn("reboot_command_timeout_seconds", task["timeout"])
 
     def test_every_health_gate_command_has_a_timeout(self) -> None:
         for path in sorted((ROLE_DIR / "tasks").glob("*.yml")):
@@ -339,8 +386,8 @@ class CephGateTests(unittest.TestCase):
 
     def test_unit_listing_tolerates_only_a_quiet_no_match(self) -> None:
         listing = next(
-            t for t in iter_tasks(reboot_play()["tasks"])
-            if t.get("register") == "reboot_kolla_units_raw"
+            t for t in expand_tasks(reboot_play()["tasks"])
+            if t.get("register") == "kolla_units_raw"
         )
         for raw, failed in (
             ({"rc": 0, "stderr": ""}, False),
@@ -348,8 +395,4 @@ class CephGateTests(unittest.TestCase):
             ({"rc": 1, "stderr": "Failed to connect to bus"}, True),
             ({"rc": 4, "stderr": ""}, True),
         ):
-            self.assertIs(evaluate(listing["failed_when"], {"reboot_kolla_units_raw": raw}), failed, raw)
-
-
-if __name__ == "__main__":
-    unittest.main()
+            self.assertIs(evaluate(listing["failed_when"], {"kolla_units_raw": raw}), failed, raw)

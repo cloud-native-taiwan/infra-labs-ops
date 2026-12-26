@@ -1,8 +1,6 @@
 {% for key, value in sysctl_config.items() %}
 {{ key }} = {{ value }}
 {% endfor %}
-{% if host_sysctl_config is defined %}
-{% for key, value in host_sysctl_config.items() %}
+{% for key, value in (host_sysctl_config | default({})).items() %}
 {{ key }} = {{ value }}
 {% endfor %}
-{% endif %}

@@ -1,7 +1,6 @@
 # promtool unit tests for kolla/config/prometheus/watchdog-alerts.rules.
 #
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # The Watchdog is a dead-man switch: it must be firing at ALL times once the
 # for: 1m debounce has elapsed. The single case below asserts exactly that --
 # vector(1) needs no input series.

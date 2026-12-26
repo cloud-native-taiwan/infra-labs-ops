@@ -4,17 +4,18 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
+from usage_reports.config import AppConfig
 from usage_reports.models import (
     ProjectMember,
     ProjectMembership,
     ProjectUsage,
     ReportPeriod,
     ResourceCost,
-    ResourceIndex,
     ResourceKind,
 )
 from usage_reports.orchestrator import run
@@ -59,20 +60,18 @@ def _make_project(
 
 
 def _make_member(email: str = "alice@example.com") -> ProjectMember:
-    return ProjectMember(user_id="u-1", user_name="alice", email=email)
+    return ProjectMember(user_name="alice", email=email)
 
 
 def _services(
     projects: tuple[ProjectUsage, ...] = (),
     members: tuple[ProjectMember, ...] = (),
     scope_fresh: bool = True,
-    enriched_passthrough: bool = True,
     live_project_ids: tuple[str, ...] | None = None,
     scope_last_processed: dict[str, datetime | None] | None = None,
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
     cloudkitty = MagicMock()
-    # Honor the server-side tenant filter the orchestrator now passes so scoped
-    # (--only-project) runs are exercised through the real filtered path.
+    # Mimics CloudKitty's server-side project filter (--only-project runs).
     cloudkitty.get_summary.side_effect = lambda period, project_id=None: tuple(
         p for p in projects if project_id is None or p.project_id == project_id
     )
@@ -87,20 +86,37 @@ def _services(
     openstack = MagicMock()
     openstack.get_project_name.side_effect = lambda pid: f"name-{pid}"
     openstack.list_project_members.return_value = ProjectMembership(members=members)
-    openstack.build_resource_index.return_value = ResourceIndex(servers={})
+    openstack.build_resource_index.return_value = {}
     # The freshness gate confirms a lagging scope's project still exists.
-    # Default to treating every scope's project as live so existing cases are
-    # unaffected; orphan tests pass an explicit live set omitting the deleted
-    # project, and project_exists returns False for anything outside it.
+    # Default: every scope's project is live; orphan tests pass a smaller set.
     if live_project_ids is None:
         live_project_ids = tuple(scope_map.keys())
     live_set = set(live_project_ids)
     openstack.project_exists.side_effect = lambda pid: pid in live_set
-    if enriched_passthrough:
-        openstack.enrich_resource.side_effect = lambda r, index=None: r
+    openstack.enrich_resource.side_effect = lambda r, index=None: r
 
     email = MagicMock()
     return cloudkitty, openstack, email
+
+
+def _call_run(
+    config: AppConfig,
+    cloudkitty: MagicMock,
+    openstack: MagicMock,
+    email: MagicMock,
+    *,
+    force: bool = False,
+    **scope: Any,
+) -> int:
+    return run(
+        config=config,
+        period=_period(),
+        force=force,
+        cloudkitty=cloudkitty,
+        openstack=openstack,
+        email=email,
+        **scope,
+    )
 
 
 def test_run_happy_path_sends_per_member(make_config, tmp_path: Path) -> None:
@@ -113,14 +129,7 @@ def test_run_happy_path_sends_per_member(make_config, tmp_path: Path) -> None:
         projects=(_make_project(),),
         members=members,
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
     assert email.send_cost_report.call_count == 2
 
@@ -134,17 +143,10 @@ def test_run_builds_resource_index_once_and_passes_to_enrichment(
     cloudkitty, openstack, email = _services(
         projects=(p1, p2), members=(_make_member(),)
     )
-    index = ResourceIndex(servers={})
+    index: dict[str, Any] = {}
     openstack.build_resource_index.return_value = index
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
 
     assert rc == 0
     openstack.build_resource_index.assert_called_once_with()
@@ -161,14 +163,7 @@ def test_run_resource_index_failure_falls_back_to_per_resource(
     )
     openstack.build_resource_index.side_effect = RuntimeError("bulk list failed")
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
 
     assert rc == 0
     openstack.enrich_resource.assert_called_once()
@@ -182,14 +177,8 @@ def test_run_only_project_uses_server_side_filter(make_config, tmp_path: Path) -
         members=(_make_member(),),
     )
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_project="proj-1",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_project="proj-1",
     )
 
     assert rc == 0
@@ -213,14 +202,7 @@ def test_run_unresolved_recipient_fails_run_but_delivers_others(
         unresolved_user_ids=("u-broken",),
     )
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
 
     assert rc == 1
     email.send_cost_report.assert_called_once()
@@ -233,14 +215,7 @@ def test_run_freshness_check_blocks_unless_force(make_config, tmp_path: Path) ->
         members=(_make_member(),),
         scope_fresh=False,
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 2
     email.send_cost_report.assert_not_called()
 
@@ -252,14 +227,7 @@ def test_run_force_bypasses_freshness(make_config, tmp_path: Path) -> None:
         members=(_make_member(),),
         scope_fresh=False,
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email, force=True)
     assert rc == 0
     email.send_cost_report.assert_called_once()
 
@@ -278,14 +246,7 @@ def test_run_freshness_ignores_orphaned_scope(make_config, tmp_path: Path) -> No
         },
         live_project_ids=("proj-1",),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
     email.send_cost_report.assert_called_once()
 
@@ -305,14 +266,7 @@ def test_run_freshness_still_blocks_on_live_lagging_scope(
         },
         live_project_ids=("proj-1",),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 2
     email.send_cost_report.assert_not_called()
 
@@ -332,14 +286,7 @@ def test_run_freshness_blocks_when_existence_unknown(
         },
     )
     openstack.project_exists.side_effect = RuntimeError("keystone down")
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 2
     email.send_cost_report.assert_not_called()
 
@@ -350,14 +297,7 @@ def test_run_skips_project_with_no_members(make_config, tmp_path: Path) -> None:
         projects=(_make_project(),),
         members=(),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
     email.send_cost_report.assert_not_called()
 
@@ -368,19 +308,11 @@ def test_run_skips_project_with_zero_cost(make_config, tmp_path: Path) -> None:
         projects=(_make_project("proj-1", cost=0.0), _make_project("proj-2", cost=1.0)),
         members=(_make_member(),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
-    # Only the priced project is emailed; the $0 one is skipped.
     assert email.send_cost_report.call_count == 1
-    sent_report = email.send_cost_report.call_args.args[0]
-    assert sent_report.project.project_id == "proj-2"
+    sent_project = email.send_cost_report.call_args.args[1]
+    assert sent_project.project_id == "proj-2"
 
 
 def test_run_per_project_failure_isolated(make_config, tmp_path: Path) -> None:
@@ -400,14 +332,7 @@ def test_run_per_project_failure_isolated(make_config, tmp_path: Path) -> None:
 
     openstack.get_project_name.side_effect = fail_first
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 1
     assert email.send_cost_report.call_count == 1
 
@@ -423,14 +348,7 @@ def test_run_all_recipients_failing_counts_as_project_failure(
     )
     email.send_cost_report.side_effect = RuntimeError("resend down")
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 1
 
 
@@ -443,14 +361,7 @@ def test_run_corrupt_manifest_raises(make_config, tmp_path: Path) -> None:
         members=(_make_member(),),
     )
     with pytest.raises(RuntimeError, match="corrupt"):
-        run(
-            config=config,
-            period=_period(),
-            force=False,
-            cloudkitty=cloudkitty,
-            openstack=openstack,
-            email=email,
-        )
+        _call_run(config, cloudkitty, openstack, email)
 
 
 def test_run_persists_manifest_after_each_send(make_config, tmp_path: Path) -> None:
@@ -463,25 +374,15 @@ def test_run_persists_manifest_after_each_send(make_config, tmp_path: Path) -> N
         members=members,
     )
 
-    persisted_after_alice: dict[str, str] = {}
-
-    def capture_after_alice(report, recipient, **_):
-        if recipient.email == "alice@example.com" and manifest_path.exists():
-            persisted_after_alice.update(json.loads(manifest_path.read_text()))
+    def fail_bob(period, project, recipient, **_):
         if recipient.email == "bob@example.com":
             raise RuntimeError("simulated crash after Alice succeeded")
 
-    email.send_cost_report.side_effect = capture_after_alice
+    email.send_cost_report.side_effect = fail_bob
 
-    run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
-    # Alice's manifest key is persisted before Bob's send is attempted.
+    _call_run(config, cloudkitty, openstack, email)
+    # Read after run() returns: shows Bob's failure did not lose Alice's key,
+    # not that the key was on disk before Bob's send.
     final = json.loads(manifest_path.read_text())
     assert "2026-05/proj-1/alice@example.com" in final
 
@@ -501,23 +402,14 @@ def test_run_email_failure_for_one_user_does_not_block_others(
         members=members,
     )
 
-    def fail_bob(report, recipient, **_):
+    def fail_bob(period, project, recipient, **_):
         if recipient.email == "bob@example.com":
             raise RuntimeError("transient")
         return None
 
     email.send_cost_report.side_effect = fail_bob
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
-    # Any per-recipient failure escalates to a project-level failure so
-    # cron exits non-zero. Both recipients are still attempted.
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 1
     assert email.send_cost_report.call_count == 2
 
@@ -531,20 +423,13 @@ def test_run_rejected_address_does_not_fail_period(make_config, tmp_path: Path) 
         members=(_make_member("alice@example.com"), _make_member("bad@")),
     )
 
-    def reject_bad(report, recipient, **_):
+    def reject_bad(period, project, recipient, **_):
         if recipient.email == "bad@":
             raise RecipientRejectedError("Invalid `to` field")
 
     email.send_cost_report.side_effect = reject_bad
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
     assert list(json.loads((tmp_path / "m.json").read_text())) == [
         "2026-05/proj-1/alice@example.com"
@@ -565,14 +450,7 @@ def test_run_passes_bounded_idempotency_key(
         members=(_make_member(long_address),),
     )
 
-    run(
-        config=config,
-        period=_period(),
-        force=force,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    _call_run(config, cloudkitty, openstack, email, force=force)
     key = email.send_cost_report.call_args.kwargs["idempotency_key"]
     digest = hashlib.sha256(f"2026-05/proj-1/{long_address}".encode()).hexdigest()
     assert len(key) <= 256
@@ -602,24 +480,16 @@ def test_run_manifest_persist_failure_does_not_block_other_members(
 
     calls = {"n": 0}
 
-    def fail_first_persist(path: str, manifest: dict) -> None:
+    def fail_first_persist(path: str, manifest: dict, *, tmp_prefix: str) -> None:
         calls["n"] += 1
         if calls["n"] == 1:
             raise OSError("fsync failed")
 
-    monkeypatch.setattr(orch, "_save_manifest", fail_first_persist)
+    monkeypatch.setattr(orch, "atomic_write_json", fail_first_persist)
 
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
 
     assert rc == 1
-    # Both members were emailed even though the first persist failed.
     assert email.send_cost_report.call_count == 2
     assert calls["n"] == 2
 
@@ -640,14 +510,7 @@ def test_run_manifest_idempotency_blocks_resend(
         projects=(_make_project(),),
         members=(_make_member(),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
     email.send_cost_report.assert_not_called()
 
@@ -666,14 +529,7 @@ def test_run_force_resends_despite_manifest(make_config, tmp_path: Path) -> None
         projects=(_make_project(),),
         members=(_make_member(),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email, force=True)
     assert rc == 0
     email.send_cost_report.assert_called_once()
 
@@ -685,14 +541,7 @@ def test_run_writes_manifest_after_send(make_config, tmp_path: Path) -> None:
         projects=(_make_project(),),
         members=(_make_member(),),
     )
-    run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    _call_run(config, cloudkitty, openstack, email)
     assert manifest_path.exists()
     data = json.loads(manifest_path.read_text())
     assert "2026-05/proj-1/alice@example.com" in data
@@ -707,14 +556,7 @@ def test_run_dry_run_does_not_write_manifest(make_config, tmp_path: Path) -> Non
         projects=(_make_project(),),
         members=(_make_member(),),
     )
-    run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    _call_run(config, cloudkitty, openstack, email)
     assert not manifest_path.exists()
 
 
@@ -724,19 +566,13 @@ def test_run_only_project_filters_to_one(make_config, tmp_path: Path) -> None:
         projects=(_make_project("proj-1"), _make_project("proj-2")),
         members=(_make_member(),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_project="proj-2",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_project="proj-2",
     )
     assert rc == 0
     email.send_cost_report.assert_called_once()
-    sent_report = email.send_cost_report.call_args.args[0]
-    assert sent_report.project.project_id == "proj-2"
+    sent_project = email.send_cost_report.call_args.args[1]
+    assert sent_project.project_id == "proj-2"
 
 
 def test_run_only_project_no_match_returns_error(make_config, tmp_path: Path) -> None:
@@ -747,14 +583,8 @@ def test_run_only_project_no_match_returns_error(make_config, tmp_path: Path) ->
         projects=(_make_project("proj-1"),),
         members=(_make_member(),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_project="nope",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_project="nope",
     )
     assert rc == 2
     email.send_cost_report.assert_not_called()
@@ -768,14 +598,8 @@ def test_run_only_project_no_match_when_empty_summary(
     exit 0 path."""
     config = make_config(delivery_manifest_path=str(tmp_path / "m.json"))
     cloudkitty, openstack, email = _services(projects=())
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_project="proj-1",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_project="proj-1",
     )
     assert rc == 2
     email.send_cost_report.assert_not_called()
@@ -791,18 +615,12 @@ def test_run_only_email_filters_recipient(make_config, tmp_path: Path) -> None:
         projects=(_make_project(),),
         members=members,
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_email="BOB@example.com",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_email="BOB@example.com",
     )
     assert rc == 0
     email.send_cost_report.assert_called_once()
-    sent_recipient = email.send_cost_report.call_args.args[1]
+    sent_recipient = email.send_cost_report.call_args.args[2]
     assert sent_recipient.email == "bob@example.com"
 
 
@@ -812,14 +630,8 @@ def test_run_only_email_no_match_skips_project(make_config, tmp_path: Path) -> N
         projects=(_make_project(),),
         members=(_make_member("alice@example.com"),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_email="stranger@example.com",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_email="stranger@example.com",
     )
     assert rc == 0
     email.send_cost_report.assert_not_called()
@@ -834,14 +646,8 @@ def test_run_scoped_does_not_write_manifest(make_config, tmp_path: Path) -> None
         projects=(_make_project(),),
         members=(_make_member("alice@example.com"),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_email="alice@example.com",
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True, only_email="alice@example.com",
     )
     assert rc == 0
     email.send_cost_report.assert_called_once()
@@ -857,15 +663,9 @@ def test_run_scoped_with_record_deliveries_writes_manifest(
         projects=(_make_project(),),
         members=(_make_member("alice@example.com"),),
     )
-    rc = run(
-        config=config,
-        period=_period(),
-        force=True,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-        only_email="alice@example.com",
-        record_deliveries=True,
+    rc = _call_run(
+        config, cloudkitty, openstack, email, force=True,
+        only_email="alice@example.com", record_deliveries=True,
     )
     assert rc == 0
     data = json.loads(manifest_path.read_text())
@@ -880,14 +680,7 @@ def test_run_unscoped_still_writes_manifest(make_config, tmp_path: Path) -> None
         projects=(_make_project(),),
         members=(_make_member("alice@example.com"),),
     )
-    run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    _call_run(config, cloudkitty, openstack, email)
     data = json.loads(manifest_path.read_text())
     assert "2026-05/proj-1/alice@example.com" in data
 
@@ -904,14 +697,7 @@ def test_run_cloudkitty_summary_failure_returns_error(
     openstack = MagicMock()
     email = MagicMock()
     with pytest.raises(RuntimeError, match="api down"):
-        run(
-            config=config,
-            period=_period(),
-            force=False,
-            cloudkitty=cloudkitty,
-            openstack=openstack,
-            email=email,
-        )
+        _call_run(config, cloudkitty, openstack, email)
 
 
 def test_run_enrich_failure_uses_original_resource(
@@ -923,15 +709,7 @@ def test_run_enrich_failure_uses_original_resource(
         members=(_make_member(),),
     )
     openstack.enrich_resource.side_effect = RuntimeError("nova down")
-    rc = run(
-        config=config,
-        period=_period(),
-        force=False,
-        cloudkitty=cloudkitty,
-        openstack=openstack,
-        email=email,
-    )
+    rc = _call_run(config, cloudkitty, openstack, email)
     assert rc == 0
-    sent_report = email.send_cost_report.call_args.args[0]
-    # Original resource passed through
-    assert sent_report.project.resources[0].resource_id == "r-1"
+    sent_project = email.send_cost_report.call_args.args[1]
+    assert sent_project.resources[0].resource_id == "r-1"

@@ -268,31 +268,24 @@ def collect_keystone_auth(node: str, log_path: str, window, tail_lines) -> list[
         return [_g("keystone_auth_check_failed", 1, node)]
 
 
+GAUGE_HELP = {
+    "rabbitmq_running_nodes": "Running RabbitMQ nodes this node sees.",
+    "rabbitmq_expected_nodes": "Expected RabbitMQ cluster size.",
+    "rabbitmq_partitions": "Network partitions this node reports.",
+    "rabbitmq_check_failed": "1 if the RabbitMQ check could not run.",
+    "ovn_chassis_missing": "Expected chassis hosts with no live SB row.",
+    "ovn_chassis_stale": "SB chassis rows with no matching host.",
+    "ovn_chassis_check_failed": "1 if the OVN chassis check could not run.",
+    "ovn_controller_connected": "1 if ovn-controller SB status is connected.",
+    "ovn_controller_check_failed": "1 if the ovn-controller probe could not run.",
+    "keystone_auth_failures_recent": "Failed password auths (401 POST /v3/auth/tokens) in the trailing window.",
+    "keystone_auth_check_failed": "1 if the keystone auth-failure check could not run or its count is an incomplete floor (saturated tail).",
+    "collector_last_run_timestamp_seconds": "Unix time of the last collector run.",
+}
 HELP_LINES = [
-    f"# HELP {PREFIX}_rabbitmq_running_nodes Running RabbitMQ nodes this node sees.",
-    f"# TYPE {PREFIX}_rabbitmq_running_nodes gauge",
-    f"# HELP {PREFIX}_rabbitmq_expected_nodes Expected RabbitMQ cluster size.",
-    f"# TYPE {PREFIX}_rabbitmq_expected_nodes gauge",
-    f"# HELP {PREFIX}_rabbitmq_partitions Network partitions this node reports.",
-    f"# TYPE {PREFIX}_rabbitmq_partitions gauge",
-    f"# HELP {PREFIX}_rabbitmq_check_failed 1 if the RabbitMQ check could not run.",
-    f"# TYPE {PREFIX}_rabbitmq_check_failed gauge",
-    f"# HELP {PREFIX}_ovn_chassis_missing Expected chassis hosts with no live SB row.",
-    f"# TYPE {PREFIX}_ovn_chassis_missing gauge",
-    f"# HELP {PREFIX}_ovn_chassis_stale SB chassis rows with no matching host.",
-    f"# TYPE {PREFIX}_ovn_chassis_stale gauge",
-    f"# HELP {PREFIX}_ovn_chassis_check_failed 1 if the OVN chassis check could not run.",
-    f"# TYPE {PREFIX}_ovn_chassis_check_failed gauge",
-    f"# HELP {PREFIX}_ovn_controller_connected 1 if ovn-controller SB status is connected.",
-    f"# TYPE {PREFIX}_ovn_controller_connected gauge",
-    f"# HELP {PREFIX}_ovn_controller_check_failed 1 if the ovn-controller probe could not run.",
-    f"# TYPE {PREFIX}_ovn_controller_check_failed gauge",
-    f"# HELP {PREFIX}_keystone_auth_failures_recent Failed password auths (401 POST /v3/auth/tokens) in the trailing window.",
-    f"# TYPE {PREFIX}_keystone_auth_failures_recent gauge",
-    f"# HELP {PREFIX}_keystone_auth_check_failed 1 if the keystone auth-failure check could not run or its count is an incomplete floor (saturated tail).",
-    f"# TYPE {PREFIX}_keystone_auth_check_failed gauge",
-    f"# HELP {PREFIX}_collector_last_run_timestamp_seconds Unix time of the last collector run.",
-    f"# TYPE {PREFIX}_collector_last_run_timestamp_seconds gauge",
+    line
+    for name, text in GAUGE_HELP.items()
+    for line in (f"# HELP {PREFIX}_{name} {text}", f"# TYPE {PREFIX}_{name} gauge")
 ]
 
 

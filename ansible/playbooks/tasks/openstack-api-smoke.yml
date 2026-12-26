@@ -1,0 +1,21 @@
+---
+# Shared by reboot.yml and health-check.yml. cluster-startup.yml keeps its own
+# variant: it retries with a short per-attempt limit while the VIPs return.
+#
+# The admin RC and openstack CLI live on the deploy host, not on the
+# controllers (kolla_toolbox has no /etc/kolla/admin-openrc.sh). The
+# client is a `uv tool install` under the deploy user's ~/.local/bin,
+# so run as that user (become: false) with the explicit path.
+- name: >-
+    Run OpenStack API smoke from the deploy host with
+    openstack endpoint list
+  ansible.builtin.shell: |
+    set -o pipefail
+    source /etc/kolla/admin-openrc.sh
+    "$HOME/.local/bin/openstack" endpoint list -f value -c ID
+  args:
+    executable: /bin/bash
+  changed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+  become: false
+  delegate_to: "{{ groups['deploy_host'][0] }}"

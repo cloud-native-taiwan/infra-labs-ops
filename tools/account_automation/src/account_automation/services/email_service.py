@@ -14,7 +14,6 @@ from infra_labs_common.retry import STANDARD_RETRY
 
 
 LOGGER = logging.getLogger(__name__)
-REDACTED_PASSWORD = "[REDACTED]"
 
 HORIZON_URL = "https://openstack.cloudnative.tw"
 SKYLINE_URL = "https://console.cloudnative.tw"
@@ -66,17 +65,15 @@ class ResendEmailService:
     def send_welcome_email(self, row: SheetRow, password: str, expiry_date: date) -> None:
         if self._config.dry_run:
             LOGGER.info(
-                "Dry run enabled; skipping welcome email for username=%s password=%s",
+                "Dry run enabled; skipping welcome email for username=%s",
                 row.username,
-                REDACTED_PASSWORD,
             )
             return
 
         LOGGER.info(
-            "Sending welcome email to email=%s for username=%s password=%s",
+            "Sending welcome email to email=%s for username=%s",
             row.email,
             row.username,
-            REDACTED_PASSWORD,
         )
         # Retry only the user-facing send: it carries the password, so retrying
         # the whole method (admin notification included) could re-send the
@@ -159,7 +156,7 @@ class ResendEmailService:
             )
             return
 
-        recipients = [addr.strip() for addr in admin_email.split(",") if addr.strip()]
+        recipients = [addr.strip() for addr in admin_email.split(",")]
 
         LOGGER.info(
             "Sending delete preview email for username=%s to %s",
@@ -180,7 +177,6 @@ class ResendEmailService:
         name = html.escape(row.name)
         username = html.escape(row.username)
         safe_password = html.escape(password)
-        expiry = html.escape(expiry_date.isoformat())
         extras = _format_extras(row)
 
         return f"""
@@ -193,7 +189,7 @@ class ResendEmailService:
               <li>Skyline Console (替代介面)：<a href="{SKYLINE_URL}">{SKYLINE_URL}</a></li>
               <li>使用者名稱 (Username)：{username}</li>
               <li>初始密碼 (Password)：{safe_password}</li>
-              <li>到期日 (Expiry)：{expiry}</li>
+              <li>到期日 (Expiry)：{expiry_date}</li>
             </ul>
             <p>資源配額 (Resource quota)：</p>
             <ul>
@@ -222,7 +218,6 @@ class ResendEmailService:
         name = html.escape(row.name)
         username = html.escape(row.username)
         email = html.escape(row.email)
-        expiry = html.escape(expiry_date.isoformat())
         extras = _format_extras(row)
 
         return f"""
@@ -234,7 +229,7 @@ class ResendEmailService:
               <li>姓名 (Name)：{name}</li>
               <li>使用者名稱 (Username)：{username}</li>
               <li>Email：{email}</li>
-              <li>到期日 (Expiry)：{expiry}</li>
+              <li>到期日 (Expiry)：{expiry_date}</li>
             </ul>
             <p>資源配額 (Resource quota)：</p>
             <ul>
@@ -251,13 +246,12 @@ class ResendEmailService:
     def _build_expiry_warning_html(self, row: SheetRow, expiry_date: date) -> str:
         name = html.escape(row.name)
         username = html.escape(row.username)
-        expiry = html.escape(expiry_date.isoformat())
 
         return f"""
         <html>
           <body>
             <p>{name} 您好，</p>
-            <p>提醒您：CNTUG Infra Labs 帳號 <strong>{username}</strong> 將於 <strong>{expiry}</strong> 到期。</p>
+            <p>提醒您：CNTUG Infra Labs 帳號 <strong>{username}</strong> 將於 <strong>{expiry_date}</strong> 到期。</p>
             <p><strong>若仍有使用需求</strong>：請於到期前<strong>直接回覆本信</strong>提出續期申請，管理員審核通過後將為您延長使用期限，以避免帳號與資源被自動回收。</p>
             <p><strong>若無續期需求</strong>：請於到期前自行備份所需資料 (instances、volumes、images、object storage)。到期後帳號與相關資源將依流程停用並刪除，刪除後資料將無法復原。</p>
             <p>登入備份用介面：Horizon <a href="{HORIZON_URL}">{HORIZON_URL}</a> 或 Skyline <a href="{SKYLINE_URL}">{SKYLINE_URL}</a></p>

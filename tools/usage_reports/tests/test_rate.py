@@ -16,14 +16,12 @@ from pathlib import Path
 import pytest
 
 RATE_PATH = Path(__file__).resolve().parent.parent / "scripts" / "rate.py"
-_ENTRYPOINT = "_process(data)"
 
 
 def _load_rate_module() -> types.ModuleType:
     source = RATE_PATH.read_text(encoding="utf-8")
-    body = "\n".join(ln for ln in source.splitlines() if not ln.startswith(_ENTRYPOINT))
+    body = "\n".join(ln for ln in source.splitlines() if not ln.startswith("_process(data)"))
     module = types.ModuleType("rate_under_test")
-    module.__file__ = str(RATE_PATH)
     exec(compile(body, str(RATE_PATH), "exec"), module.__dict__)  # noqa: S102
     return module
 
@@ -48,17 +46,12 @@ def _info(vcpus: int, ram_mb: int, gpu_alias: str | None = None, gpu_count: int 
     }
 
 
-# --------------------------------------------------------------------------
 # Rate constants (must mirror docs/runbooks/cloudkitty-rate-card.md)
-# --------------------------------------------------------------------------
 def test_period_constants(rate: types.ModuleType) -> None:
     assert rate.PERIODS_PER_HOUR == Decimal(6)
     assert rate.PERIODS_PER_MONTH == Decimal(4380)  # 730 h/month * 6 periods/h
 
 
-# --------------------------------------------------------------------------
-# GPU alias parsing
-# --------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("spec", "expected"),
     [
@@ -75,9 +68,6 @@ def test_extract_gpu(rate: types.ModuleType, spec: str | None, expected: tuple) 
     assert rate._extract_gpu(extra_specs) == expected
 
 
-# --------------------------------------------------------------------------
-# Instance pricing
-# --------------------------------------------------------------------------
 def test_instance_per_period_compute_only(rate: types.ModuleType) -> None:
     # (0.006 * 2 vCPU + 0.002 * 4 GiB) / 6 periods per hour.
     price = rate._instance_per_period(_info(vcpus=2, ram_mb=4096))
@@ -103,9 +93,6 @@ def test_instance_per_period_ignores_unpriced_gpu(rate: types.ModuleType) -> Non
     assert unpriced == compute_only
 
 
-# --------------------------------------------------------------------------
-# Storage pricing
-# --------------------------------------------------------------------------
 def test_storage_per_period_scales_with_size(rate: types.ModuleType) -> None:
     # 0.04 $/GiB-month * 100 GiB / 4380 periods-per-month.
     price = rate._storage_per_period(Decimal(100))
@@ -116,9 +103,6 @@ def test_storage_per_period_zero_usage(rate: types.ModuleType) -> None:
     assert rate._storage_per_period(Decimal(0)) == Decimal(0)
 
 
-# --------------------------------------------------------------------------
-# _process entrypoint: rate lookup + edge cases
-# --------------------------------------------------------------------------
 def _frame(uuid: str, qty: int = 6) -> dict:
     """An instance usage item as CloudKitty hands it over: price pre-seeded 0."""
     return {
@@ -150,7 +134,7 @@ def test_process_prices_instance_from_cache(rate: types.ModuleType) -> None:
 
 def test_process_zero_qty_instance_prices_zero(rate: types.ModuleType) -> None:
     """A MAP-mutated qty=0 (instance not ACTIVE) prices at 0 without a lookup."""
-    rate._state()["cache"] = {"vm-1": _info(vcpus=99, ram_mb=99999)}
+    rate._resolve_missing = lambda uuid: pytest.fail(f"looked up inactive instance {uuid}")
     item = {"vol": {"qty": Decimal(0)}, "groupby": {"uuid": "vm-1"}}
 
     _process_isolated(rate, {"usage": {"instance": [item]}})
@@ -190,9 +174,6 @@ def test_process_ignores_unknown_usage_type(rate: types.ModuleType) -> None:
     assert "price" not in item["rating"]
 
 
-# --------------------------------------------------------------------------
-# Nova lookups: deleted VMs, cache merge, pagination, unpriceable instances
-# --------------------------------------------------------------------------
 class _FakeFlavor:
     def __init__(self, fid: str, name: str, vcpus: int, ram: int) -> None:
         self.id = fid
@@ -335,8 +316,10 @@ def test_transient_deleted_lookup_failure_is_not_remembered_as_a_miss(
     monkeypatch.setattr(rate.time, "sleep", lambda _s: None)
     nova = _FakeNova(deleted=[_server("vm-gone", _GPU_EMBEDDED_FLAVOR)])
     healthy_list = nova.servers.list
+    broken_calls: list[dict | None] = []
 
     def broken_list(search_opts: dict | None = None, limit: object = None) -> list:
+        broken_calls.append(search_opts)
         raise ConnectionError("nova down")
 
     nova.servers.list = broken_list
@@ -346,9 +329,11 @@ def test_transient_deleted_lookup_failure_is_not_remembered_as_a_miss(
     assert first["rating"]["price"] == Decimal(0)
     assert "vm-gone" not in rate._state()["misses"]
     # A failed lookup backs off briefly instead of retrying every frame...
+    calls_before = len(broken_calls)
     blocked = _frame("vm-gone")
     _process_isolated(rate, {"usage": {"instance": [blocked]}})
     assert blocked["rating"]["price"] == Decimal(0)
+    assert len(broken_calls) == calls_before
 
     # ...and once the back-off window has passed and Nova answers, the VM
     # is priced: the failure was never remembered as a miss.

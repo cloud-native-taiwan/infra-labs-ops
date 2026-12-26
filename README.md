@@ -134,10 +134,11 @@ ansible/private/
 驗證內容：
 
 - `yamllint`
-- `ansible-lint`
-- playbook syntax check
+- 對 `ansible/playbooks/` 下所有 playbook 執行 `ansible-lint`（含 playbook syntax check）
 - inventory target 驗證
 - template rendering 檢查
+- `ansible/tests/` 下所有 pytest 測試，包含 Prometheus 告警規則測試（`PATH` 中需有 `promtool`，否則 script 會直接失敗）
+- `tools/` 下每個工具的 pytest 與 `ruff check`
 
 ## 對實際主機進行 Dry Run
 

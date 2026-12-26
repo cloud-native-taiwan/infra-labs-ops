@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Any, Protocol
 
 import openstack
@@ -37,17 +38,23 @@ def connect(cloud: str) -> Connection:
     return conn
 
 
+class IncompleteDeletionError(RuntimeError):
+    """Something could not be deleted, so the project was kept for a retry."""
+
+
 class OpenStackService(Protocol):
     """OpenStack account operations keyed by username.
 
     Methods raise ``UnmanagedAccountError`` instead of touching a same-name
     Keystone object the tool did not create (rules in ``keystone_accounts``).
+    ``delete_user_and_project`` raises ``IncompleteDeletionError`` when it had to
+    keep the project, and ``preview_delete`` raises when any listing fails.
     """
 
     def user_exists(self, username: str) -> bool:
         ...
 
-    def project_exists(self, username: str) -> bool:
+    def account_exists(self, username: str) -> bool:
         ...
 
     def create_user_and_project(self, row: SheetRow, password: str) -> None:
@@ -86,7 +93,9 @@ class OpenStackServiceImpl:
         return self._owned_account(username)[0] is not None
 
     @STANDARD_RETRY
-    def project_exists(self, username: str) -> bool:
+    def account_exists(self, username: str) -> bool:
+        """True if the account's project exists, with or without its user."""
+        # A stray user or group without a project raises in the ownership check.
         return self._owned_account(username)[1] is not None
 
     @STANDARD_RETRY
@@ -213,12 +222,21 @@ class OpenStackServiceImpl:
         if account is None:  # delete_user_and_project would be a no-op
             return DeletePreview(username=username, user_found=False, project_found=False)
         user, project, group = account
-        group_members = self._collect_group_members(group) if group else ()
+        group_members = (
+            self._list_or_warn(
+                "group_members", partial(self._collect_group_members, group), username,
+            )
+            if group
+            else ()
+        )
         user_has_other_roles = (
             user is not None and self._user_has_other_project_roles(user, project)
         )
 
-        resources = self._collect_project_resources(project.id)
+        resources = {
+            resource_type: self._list_or_warn(resource_type, list_items, username)
+            for resource_type, list_items in self._project_resource_listings(project.id).items()
+        }
         return DeletePreview(
             username=username,
             user_found=user is not None,
@@ -234,19 +252,9 @@ class OpenStackServiceImpl:
             # Ownership check first: never inventory a foreign account into logs.
             _, project, group = self._owned_account(username)
             if group is not None:
-                members = self._collect_group_members(group)
-                LOGGER.info(
-                    "Pre-deletion inventory for username=%s: group_members=%d",
-                    username,
-                    len(members),
+                self._log_resources(
+                    "group_members", partial(self._collect_group_members, group), username,
                 )
-                for member in members:
-                    LOGGER.info(
-                        "  group_members: id=%s name=%s (%s)",
-                        member.id,
-                        member.name,
-                        member.extra,
-                    )
 
             if project is None:
                 LOGGER.info(
@@ -255,22 +263,8 @@ class OpenStackServiceImpl:
                 )
                 return
 
-            resources = self._collect_project_resources(project.id)
-            for resource_type, items in resources.items():
-                LOGGER.info(
-                    "Pre-deletion inventory for username=%s: %s=%d",
-                    username,
-                    resource_type,
-                    len(items),
-                )
-                for item in items:
-                    LOGGER.info(
-                        "  %s: id=%s name=%s (%s)",
-                        resource_type,
-                        item.id,
-                        item.name,
-                        item.extra,
-                    )
+            for resource_type, list_items in self._project_resource_listings(project.id).items():
+                self._log_resources(resource_type, list_items, username)
         except Exception:
             LOGGER.warning(
                 "Failed to log project resources for username=%s",
@@ -278,19 +272,48 @@ class OpenStackServiceImpl:
                 exc_info=True,
             )
 
+    def _log_resources(
+        self,
+        resource_type: str,
+        list_items: Callable[[], tuple[ResourceItem, ...]],
+        username: str,
+    ) -> None:
+        try:
+            items = self._list_or_warn(resource_type, list_items, username)
+        except Exception:
+            return
+        LOGGER.info(
+            "Pre-deletion inventory for username=%s: %s=%d",
+            username,
+            resource_type,
+            len(items),
+        )
+        for item in items:
+            LOGGER.info(
+                "  %s: id=%s name=%s (%s)",
+                resource_type,
+                item.id,
+                item.name,
+                item.extra,
+            )
+
     def _purge_project_resources(self, project_id: str, username: str) -> None:
         """Delete all resources in a project before deleting the project itself.
 
         Deletion order respects resource dependencies:
         servers (wait) -> load balancers (wait) -> floating IPs -> routers
-        (gateway cleared, interfaces removed) -> ports -> snapshots -> volumes
-        -> networks -> security groups -> images
+        (gateway cleared, interfaces removed) -> ports -> snapshots (wait)
+        -> volumes (wait) -> networks -> security groups -> images -> object storage
 
-        Servers and load balancers use wait=True because their teardown is
-        asynchronous in Nova/Octavia; without waiting the project delete
-        immediately following may still see child resources and fail.
+        Types marked (wait) use wait_for_delete() because their teardown is
+        asynchronous; without waiting the next step may still see them and fail
+        (Cinder refuses to delete a volume that still has snapshots).
+
+        Every resource is attempted; raises ``IncompleteDeletionError`` at the
+        end if anything could not be listed or deleted.
         """
         LOGGER.info("Purging project resources for username=%s", username)
+        failures: list[str] = []
 
         def _del_server(s: Any) -> None:
             self._conn.compute.delete_server(s.id, force=True)
@@ -300,7 +323,15 @@ class OpenStackServiceImpl:
             self._conn.load_balancer.delete_load_balancer(lb.id, cascade=True)
             self._conn.load_balancer.wait_for_delete(lb)
 
-        self._delete_resources(
+        def _del_snapshot(snap: Any) -> None:
+            self._conn.block_storage.delete_snapshot(snap.id, force=True)
+            self._conn.block_storage.wait_for_delete(snap)
+
+        def _del_volume(v: Any) -> None:
+            self._conn.block_storage.delete_volume(v.id, force=True)
+            self._conn.block_storage.wait_for_delete(v)
+
+        failures += self._delete_resources(
             "servers",
             lambda: self._conn.compute.servers(
                 project_id=project_id, all_projects=True,
@@ -309,7 +340,7 @@ class OpenStackServiceImpl:
             username,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "load_balancers",
             lambda: self._conn.load_balancer.load_balancers(
                 project_id=project_id,
@@ -318,16 +349,16 @@ class OpenStackServiceImpl:
             username,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "floating_ips",
             lambda: self._conn.network.ips(project_id=project_id),
             lambda fip: self._conn.network.delete_ip(fip.id),
             username,
         )
 
-        self._purge_routers(project_id, username)
+        failures += self._purge_routers(project_id, username)
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "ports",
             lambda: self._conn.network.ports(project_id=project_id),
             lambda p: self._conn.network.delete_port(p.id),
@@ -335,32 +366,32 @@ class OpenStackServiceImpl:
             skip_fn=lambda p: (p.device_owner or "") in SYSTEM_PORT_OWNERS,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "snapshots",
             lambda: self._conn.block_storage.snapshots(
                 project_id=project_id, all_projects=True,
             ),
-            lambda snap: self._conn.block_storage.delete_snapshot(snap.id, force=True),
+            _del_snapshot,
             username,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "volumes",
             lambda: self._conn.block_storage.volumes(
                 project_id=project_id, all_projects=True,
             ),
-            lambda v: self._conn.block_storage.delete_volume(v.id, force=True),
+            _del_volume,
             username,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "networks",
             lambda: self._conn.network.networks(project_id=project_id),
             lambda n: self._conn.network.delete_network(n.id),
             username,
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "security_groups",
             lambda: self._conn.network.security_groups(project_id=project_id),
             lambda sg: self._conn.network.delete_security_group(sg.id),
@@ -368,14 +399,20 @@ class OpenStackServiceImpl:
             skip_fn=lambda sg: sg.name == "default",
         )
 
-        self._delete_resources(
+        failures += self._delete_resources(
             "images",
             lambda: self._conn.image.images(owner=project_id),
             lambda img: self._conn.image.delete_image(img.id),
             username,
         )
 
-        self._purge_object_storage(project_id, username)
+        failures += self._purge_object_storage(project_id, username)
+
+        if failures:
+            raise IncompleteDeletionError(
+                f"Project {project_id} was not deleted, resources remain: "
+                + "; ".join(failures)
+            )
 
     def _delete_resources(
         self,
@@ -385,17 +422,19 @@ class OpenStackServiceImpl:
         username: str,
         *,
         skip_fn: Callable[[Any], bool] | None = None,
-    ) -> None:
+    ) -> list[str]:
+        """Delete every listed item; return a description of each failure."""
         try:
             items = list(list_fn())
         except Exception:
             LOGGER.warning(
                 "Failed to list %s for username=%s", label, username, exc_info=True,
             )
-            return
+            return [f"could not list {label}"]
 
+        failures: list[str] = []
         for item in items:
-            item_name = getattr(item, "name", None) or item.id
+            item_name = item.name or item.id
             if skip_fn is not None and skip_fn(item):
                 LOGGER.info("Skipping %s %s for username=%s", label, item_name, username)
                 continue
@@ -410,24 +449,26 @@ class OpenStackServiceImpl:
                     username,
                     exc_info=True,
                 )
+                failures.append(f"could not delete {label} {item.id} ({item_name})")
+        return failures
 
-    def _purge_routers(self, project_id: str, username: str) -> None:
+    def _purge_routers(self, project_id: str, username: str) -> list[str]:
+        """Delete all routers; return a description of each one that remains."""
         try:
             routers = list(self._conn.network.routers(project_id=project_id))
         except Exception:
             LOGGER.warning(
                 "Failed to list routers for username=%s", username, exc_info=True,
             )
-            return
+            return ["could not list routers"]
 
+        failures: list[str] = []
         for router in routers:
             router_name = router.name or router.id
 
             # Clear static routes before clearing gateway; the gateway removal
             # is rejected (400) if any route's nexthop is on the gateway network.
-            # Only send the call when routes actually exist to avoid a redundant
-            # API round-trip (and a new failure path) on clean routers.
-            if getattr(router, "routes", None):
+            if router.routes:
                 try:
                     LOGGER.info(
                         "Clearing static routes on %s for username=%s",
@@ -461,7 +502,6 @@ class OpenStackServiceImpl:
                     exc_info=True,
                 )
 
-            # Remove all internal interfaces
             try:
                 ports = list(self._conn.network.ports(
                     device_id=router.id,
@@ -508,45 +548,55 @@ class OpenStackServiceImpl:
                     username,
                     exc_info=True,
                 )
+                failures.append(f"could not delete routers {router.id} ({router_name})")
+        return failures
 
     def _owned_account(self, username: str) -> tuple[Any, Any, Any]:
         return owned_account(self._conn, username, self._config.openstack_domain_id)
 
+    @staticmethod
+    def _list_or_warn(
+        resource_type: str,
+        list_items: Callable[[], tuple[ResourceItem, ...]],
+        username: str,
+    ) -> tuple[ResourceItem, ...]:
+        try:
+            return list_items()
+        except Exception:
+            LOGGER.warning(
+                "Failed to list %s for username=%s", resource_type, username, exc_info=True,
+            )
+            raise
+
+    @staticmethod
     def _list_resource(
-        self,
-        label: str,
         list_fn: Callable[[], Iterable[Any]],
         transform: Callable[[Any], ResourceItem],
     ) -> tuple[ResourceItem, ...]:
-        try:
-            return tuple(transform(item) for item in list_fn())
-        except Exception:
-            LOGGER.warning("Failed to list %s", label, exc_info=True)
-            return ()
+        return tuple(transform(item) for item in list_fn())
 
     def _collect_group_members(self, group: Any) -> tuple[ResourceItem, ...]:
         return self._list_resource(
-            "group_members",
             lambda: self._conn.identity.group_users(group),
             lambda u: ResourceItem(
                 id=u.id,
                 name=u.name or "",
-                extra=getattr(u, "email", "") or "",
+                extra=u.email or "",
             ),
         )
 
-    def _collect_project_resources(
+    def _project_resource_listings(
         self,
         project_id: str,
-    ) -> dict[str, tuple[ResourceItem, ...]]:
+    ) -> dict[str, Callable[[], tuple[ResourceItem, ...]]]:
         return {
-            "servers": self._list_resource(
-                "servers",
+            "servers": partial(
+                self._list_resource,
                 lambda: self._conn.compute.servers(project_id=project_id, all_projects=True),
                 lambda s: ResourceItem(id=s.id, name=s.name, extra=s.status or ""),
             ),
-            "volumes": self._list_resource(
-                "volumes",
+            "volumes": partial(
+                self._list_resource,
                 lambda: self._conn.block_storage.volumes(
                     project_id=project_id,
                     all_projects=True,
@@ -557,13 +607,13 @@ class OpenStackServiceImpl:
                     extra=f"{v.status}, {v.size}GB" if v.status else "",
                 ),
             ),
-            "networks": self._list_resource(
-                "networks",
+            "networks": partial(
+                self._list_resource,
                 lambda: self._conn.network.networks(project_id=project_id),
                 lambda n: ResourceItem(id=n.id, name=n.name or "", extra=n.status or ""),
             ),
-            "ports": self._list_resource(
-                "ports",
+            "ports": partial(
+                self._list_resource,
                 lambda: self._conn.network.ports(project_id=project_id),
                 lambda p: ResourceItem(
                     id=p.id,
@@ -571,22 +621,22 @@ class OpenStackServiceImpl:
                     extra=p.device_owner or "",
                 ),
             ),
-            "routers": self._list_resource(
-                "routers",
+            "routers": partial(
+                self._list_resource,
                 lambda: self._conn.network.routers(project_id=project_id),
                 lambda r: ResourceItem(id=r.id, name=r.name or "", extra=r.status or ""),
             ),
-            "floating_ips": self._list_resource(
-                "floating_ips",
+            "floating_ips": partial(
+                self._list_resource,
                 lambda: self._conn.network.ips(project_id=project_id),
                 lambda f: ResourceItem(
                     id=f.id,
-                    name=getattr(f, "floating_ip_address", "") or "",
+                    name=f.floating_ip_address or "",
                     extra=f.status or "",
                 ),
             ),
-            "security_groups": self._list_resource(
-                "security_groups",
+            "security_groups": partial(
+                self._list_resource,
                 lambda: self._conn.network.security_groups(project_id=project_id),
                 lambda sg: ResourceItem(
                     id=sg.id,
@@ -594,8 +644,8 @@ class OpenStackServiceImpl:
                     extra="default" if sg.name == "default" else "",
                 ),
             ),
-            "snapshots": self._list_resource(
-                "snapshots",
+            "snapshots": partial(
+                self._list_resource,
                 lambda: self._conn.block_storage.snapshots(
                     project_id=project_id,
                     all_projects=True,
@@ -606,17 +656,17 @@ class OpenStackServiceImpl:
                     extra=snap.status or "",
                 ),
             ),
-            "load_balancers": self._list_resource(
-                "load_balancers",
+            "load_balancers": partial(
+                self._list_resource,
                 lambda: self._conn.load_balancer.load_balancers(project_id=project_id),
                 lambda lb: ResourceItem(
                     id=lb.id,
                     name=lb.name or "",
-                    extra=getattr(lb, "vip_address", "") or "",
+                    extra=lb.vip_address or "",
                 ),
             ),
-            "images": self._list_resource(
-                "images",
+            "images": partial(
+                self._list_resource,
                 lambda: self._conn.image.images(owner=project_id),
                 lambda img: ResourceItem(
                     id=img.id,
@@ -624,7 +674,7 @@ class OpenStackServiceImpl:
                     extra=img.status or "",
                 ),
             ),
-            "object_containers": self._collect_object_storage(project_id),
+            "object_containers": partial(self._collect_object_storage, project_id),
         }
 
     def _collect_object_storage(
@@ -643,10 +693,13 @@ class OpenStackServiceImpl:
             for b in buckets
         )
 
-    def _purge_object_storage(self, project_id: str, username: str) -> None:
-        """Delete all RGW buckets and the implicit-tenant user for a project."""
+    def _purge_object_storage(self, project_id: str, username: str) -> list[str]:
+        """Delete all RGW buckets and the implicit-tenant user for a project.
+
+        Returns a description of each failure.
+        """
         if self._rgw is None:
-            return
+            return []
         try:
             buckets = self._rgw.list_user_buckets(project_id)
         except Exception:
@@ -654,8 +707,8 @@ class OpenStackServiceImpl:
                 "Failed to list RGW buckets for project %s username=%s, skipping RGW cleanup",
                 project_id, username, exc_info=True,
             )
-            return
-        all_buckets_deleted = True
+            return ["could not list RGW buckets"]
+        failures: list[str] = []
         for bucket in buckets:
             try:
                 LOGGER.info(
@@ -663,17 +716,17 @@ class OpenStackServiceImpl:
                 )
                 self._rgw.delete_bucket(bucket.name, tenant=bucket.tenant)
             except Exception:
-                all_buckets_deleted = False
+                failures.append(f"could not delete RGW bucket {bucket.name}")
                 LOGGER.warning(
                     "Failed to delete RGW bucket %s for username=%s",
                     bucket.name, username, exc_info=True,
                 )
-        if not all_buckets_deleted:
+        if failures:
             LOGGER.warning(
                 "Skipping RGW user deletion for project %s username=%s: not all buckets were deleted",
                 project_id, username,
             )
-            return
+            return failures
         try:
             LOGGER.info(
                 "Deleting RGW implicit-tenant user for project %s username=%s",
@@ -688,6 +741,8 @@ class OpenStackServiceImpl:
                 username,
                 exc_info=True,
             )
+            failures.append("could not delete RGW user")
+        return failures
 
     def _get_role(self, role_name: str) -> Any:
         role = self._conn.identity.find_role(role_name, ignore_missing=True)
@@ -713,18 +768,17 @@ class OpenStackServiceImpl:
                 )
 
     def _user_has_other_project_roles(self, user: Any, target_project: Any) -> bool:
-        """Check if a user has project-scoped roles outside the target project."""
         return any(
-            (getattr(a, "scope", None) or {}).get("project", {}).get("id") != target_project.id
+            (a.scope or {}).get("project", {}).get("id") != target_project.id
             for a in self._conn.identity.role_assignments(user_id=user.id)
-            if (getattr(a, "scope", None) or {}).get("project") is not None
+            if (a.scope or {}).get("project") is not None
         )
 
     def _remove_user_project_roles(self, user: Any, project: Any, username: str) -> None:
         """Remove all role assignments for a user on a specific project.
 
         Uses role_assignments_filter which returns Role objects (with .id),
-        not RoleAssignment objects.
+        not RoleAssignment objects. Raises if any role is still assigned.
         """
         roles = list(
             self._conn.identity.role_assignments_filter(user=user, project=project),
@@ -747,6 +801,18 @@ class OpenStackServiceImpl:
                     role.id,
                     username,
                 )
+        if not roles:
+            return
+        # The SDK hides a rejected unassign (no return value, no exception).
+        remaining = [
+            role.id
+            for role in self._conn.identity.role_assignments_filter(user=user, project=project)
+        ]
+        if remaining:
+            raise IncompleteDeletionError(
+                f"Project {project.id} was not deleted, user {user.id} still has "
+                f"role(s) on it: {', '.join(remaining)}"
+            )
 
     def _apply_quota(
         self,
@@ -793,3 +859,9 @@ class OpenStackServiceImpl:
             username,
         )
         self._conn.identity.assign_project_role_to_user(project, user, role)
+        # The SDK hides a rejected assignment (no return value, no exception).
+        if not self._conn.identity.validate_user_has_project_role(project, user, role):
+            raise RuntimeError(
+                f"OpenStack role {role.name} is not assigned for username={username} "
+                "after the assignment request"
+            )

@@ -2,12 +2,9 @@
 
 [English](README.en.md)
 
-`health-gate` 是擾動性操作（rolling 套件升級、憑證更新、`playbooks/reboot.yml`）
-前的 HA 健康閘門。過去 `upgrade.yml` 主機之間唯一的安全機制是盲目的
-`pause: 30`；此 role 改在每台主機擾動前做真正的檢查，並且 **fail closed**：
-只要無法證明 fleet 可以安全被擾動，就帶著原因中止 play。（`pause: 30` 在
-`upgrade.yml` 仍保留，但只作為 apt 之後等容器穩定的等待，不再是安全機制。）
-此 role 為唯讀，不會更動 fleet。
+`health-gate` 是擾動性操作（rolling 套件升級、`playbooks/reboot.yml`、network role
+的 bond0 重啟、叢集關機）前的 HA 健康閘門。它會 **fail closed**：只要無法證明
+fleet 可以安全被擾動，就帶著原因中止 play。此 role 為唯讀，不會更動 fleet。
 
 30 秒的 sleep 對每個已知的 fleet 地雷都是盲的 —— 卡在 Donor 狀態的 Galera 節點、
 單一節點 `cluster_status` 看不到的 RabbitMQ split、不是 `ok-to-stop` 的
@@ -90,8 +87,7 @@ play 永遠卡住。ovn-controller 探測會輪詢到 `connected`（約 2 分鐘
 | `health_gate_ack_hazards=true` | 越過 blocking hazard 繼續。 | 你要負責復原，例如在 openstack01 上手動把 bond0 拉回來。切勿在無人值守／cron 情境設定。 |
 | `health_gate_galera_container` / `health_gate_rabbitmq_container` | 覆寫 container 名稱。 | 名稱錯誤會讓 `docker exec` 失敗，閘門因此 fail closed（安全）。 |
 
-覆寫永遠不會讓 fleet 更安全 —— 它只是壓掉警告。這個閘門存在，正是因為盲目 sleep
-已被證明不夠。
+覆寫永遠不會讓 fleet 更安全 —— 它只是壓掉警告。
 
 ## 等待 Galera 收斂
 

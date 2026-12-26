@@ -1,5 +1,2 @@
 ---
 profile: basic
-exclude_paths:
-  - ../.venv/
-  - roles/bbr/

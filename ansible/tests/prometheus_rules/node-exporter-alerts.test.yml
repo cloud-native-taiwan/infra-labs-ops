@@ -1,15 +1,10 @@
-# promtool unit tests for kolla/config/prometheus/node-exporter-alerts.rules.
-#
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
-# This file is upstream-derived and not fully covered: these cases pin only the
-# rules fixed for the 2026-11-07 audit (M3), plus the 2026-11-12 disk-latency
-# noise fix (30m window, op-count floor, dm-* skipped), so they cannot
-# silently regress.
+# Run by ansible/tests/test_prometheus_rules.py.
+# The rules file is upstream-derived and not fully covered: these cases pin only
+# the rules fixed locally (see PINNED_RULES).
 #
 # interval: 1m mirrors Kolla's default prometheus_scrape_interval (60s). With
 # that spacing a rate()/increase() over [1m] holds at most one sample and
-# returns nothing, so every case below would fail against the old [1m] windows.
+# returns nothing.
 # Filesystem series use mountpoint="/": node_exporter runs with
 # --path.rootfs /host and strips that prefix, so the host root is "/".
 rule_files:

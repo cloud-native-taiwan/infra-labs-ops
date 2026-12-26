@@ -3,13 +3,10 @@
 [中文](README.md)
 
 `health-gate` is the HA pre-flight gate for disruptive operations (rolling
-package upgrades, certificate renewal, and `playbooks/reboot.yml`).
-Previously `upgrade.yml`'s only inter-host safety was a blind `pause: 30`;
-this role gates each host with real checks that fail **closed**: if it
-cannot prove the fleet is safe to disrupt, it aborts the play with a reason.
-(The pause survives in `upgrade.yml` only as a post-apt container-settle
-wait, not as a safety mechanism.) The role is read-only and never mutates
-the fleet.
+package upgrades, `playbooks/reboot.yml`, bond0 restarts in the network role,
+and cluster shutdown). It fails **closed**: if it cannot prove the
+fleet is safe to disrupt, it aborts the play with a reason. The role is
+read-only and never mutates the fleet.
 
 A 30-second sleep is invisible to every known fleet landmine — a Galera node
 stuck in Donor state, a RabbitMQ split that one node's `cluster_status`
@@ -99,8 +96,7 @@ networking`, so it must never be rebooted unattended.
 | `health_gate_ack_hazards=true` | Proceeds past a blocking hazard. | You are taking responsibility for recovering, e.g. bringing bond0 back up by hand on openstack01. Never set this in an unattended/cron context. |
 | `health_gate_galera_container` / `health_gate_rabbitmq_container` | Override container names. | Wrong names make `docker exec` fail; the gate then fails closed (safe). |
 
-Overriding never makes the fleet safer — it only suppresses the warning. The
-gate exists because a blind sleep already proved insufficient.
+Overriding never makes the fleet safer — it only suppresses the warning.
 
 ## Waiting for Galera to converge
 

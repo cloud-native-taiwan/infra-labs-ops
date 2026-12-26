@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import logging
-import os
 import sys
 import time
 from collections.abc import Sequence
 from dataclasses import replace
+
+from infra_labs_common.lock import LockHeld, exclusive_lock
 
 from account_automation.backfill import backfill_project_tags
 from account_automation.config import AppConfig, load_config
@@ -48,31 +48,27 @@ def main() -> int:
     except UnmanagedAccountError as exc:
         print(exc, file=sys.stderr)
         return 1
+    except Exception as exc:
+        # An uncaught traceback would bypass SecretRedactingFilter.
+        LOGGER.exception("Command failed: %s", describe_exception(exc))
+        return EXIT_FAILED
 
 
 def _handle_run(args: argparse.Namespace) -> int:
-    # O_NOFOLLOW refuses to open the lock path if it is a symlink, so a
-    # pre-planted /tmp symlink cannot redirect (or truncate) an arbitrary file.
-    # No O_TRUNC: the lock's contents are irrelevant; flock() is what matters.
-    lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(lock_fd, "r+", encoding="utf-8") as lock_file:
-        try:
-            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            # flock is released by the kernel when its holder exits, so a held
-            # lock means a live run (stale only if that process hangs). Not
-            # success: the skipped pass must not exit 0 or count as a success.
-            LOGGER.warning(
-                "Another account automation run holds %s; skipping this run", LOCK_PATH
-            )
-            return EXIT_LOCK_HELD
-
-        try:
-            return _run_pass(args)
-        except Exception as exc:
-            # SecretRedactingFilter redacts the traceback too.
-            LOGGER.exception("Run aborted: %s", describe_exception(exc))
-            return EXIT_FAILED
+    try:
+        with exclusive_lock(LOCK_PATH):
+            try:
+                return _run_pass(args)
+            except Exception as exc:
+                # SecretRedactingFilter redacts the traceback too.
+                LOGGER.exception("Run aborted: %s", describe_exception(exc))
+                return EXIT_FAILED
+    except LockHeld:
+        # flock is released by the kernel when its holder exits, so a held
+        # lock means a live run (stale only if that process hangs). Not
+        # success: the skipped pass must not exit 0 or count as a success.
+        LOGGER.warning("Another account automation run holds %s; skipping this run", LOCK_PATH)
+        return EXIT_LOCK_HELD
 
 
 def _run_pass(args: argparse.Namespace) -> int:
@@ -123,7 +119,6 @@ def _handle_delete(args: argparse.Namespace) -> int:
             return 0
 
     openstack.log_project_resources(args.username)
-    LOGGER.info("Deleting OpenStack user and project for username=%s", args.username)
     openstack.delete_user_and_project(args.username)
     LOGGER.info("Finished deleting OpenStack user and project for username=%s", args.username)
     return 0

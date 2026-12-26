@@ -235,7 +235,6 @@ class CollectorFailSafeTests(unittest.TestCase):
         # textfile; mkstemp defaults to 0600, so write_atomic must widen to 0644.
         import os
         import stat
-        import tempfile
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "out.prom")
@@ -249,7 +248,6 @@ class CollectorRoleStructureTests(unittest.TestCase):
         for rel in (
             "defaults/main.yml",
             "tasks/main.yml",
-            "handlers/main.yml",
             "templates/control-plane-alert-collector.service.j2",
             "templates/control-plane-alert-collector.timer.j2",
             "files/control_plane_alert_collector.py",
@@ -259,7 +257,7 @@ class CollectorRoleStructureTests(unittest.TestCase):
             self.assertTrue((ROLE_DIR / rel).exists(), f"missing {rel}")
 
     def test_defaults_mirror_health_gate_container_names(self) -> None:
-        """R10: container knobs must match health-gate so the two stay in sync."""
+        """Container knobs must match health-gate so the two stay in sync."""
         defaults = load_yaml(ROLE_DIR / "defaults/main.yml")
         hg = load_yaml(HEALTH_GATE_DEFAULTS)
         self.assertEqual(defaults["cpa_rabbitmq_container"], hg["health_gate_rabbitmq_container"])
@@ -293,16 +291,8 @@ class CollectorRoleStructureTests(unittest.TestCase):
         self.assertIn("--check", text, "must self-test the script before scheduling")
         self.assertIn("control-plane-alert-collector.timer", text)
 
-    def test_no_emojis_in_role_files(self) -> None:
-        for path in ROLE_DIR.rglob("*"):
-            if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
-                continue
-            text = path.read_text()
-            self.assertTrue(
-                all(ord(ch) < 0x1F000 for ch in text),
-                f"emoji-range character found in {path.name}",
-            )
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_systemd_is_reloaded_when_enabling_timer(self) -> None:
+        tasks = load_yaml(ROLE_DIR / "tasks/main.yml")
+        (enable,) = [t for t in tasks if "ansible.builtin.systemd" in t]
+        self.assertIs(enable["ansible.builtin.systemd"]["daemon_reload"], True)
+        self.assertIs(enable, tasks[-1], "must run after the unit files are deployed")

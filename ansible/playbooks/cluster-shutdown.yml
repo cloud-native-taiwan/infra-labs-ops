@@ -22,6 +22,8 @@
     cluster_power_silence_duration: 12h
     cluster_power_guest_shutdown_timeout_seconds: 600
     cluster_power_poweroff_timeout_seconds: 900
+    # tasks/alertmanager-silence-add.yml (shared with reboot.yml) reads this name.
+    reboot_command_timeout_seconds: "{{ cluster_power_command_timeout_seconds }}"
     cluster_power_all_stragglers: >-
       {{ ansible_play_hosts | map('extract', hostvars, 'cluster_power_stragglers') | flatten }}
   tasks:
@@ -51,9 +53,9 @@
     - name: Record cluster state before any disruption
       when: not cluster_power_state_stat.stat.exists
       block:
-        # Fleet-wide Galera, RabbitMQ, OVN and Ceph health; the Ceph
-        # ok-to-stop part is scoped to the bootstrap host, which is enough
-        # to prove no PG is already short of replicas.
+        # Fleet-wide Galera, RabbitMQ, OVN and Ceph health. ok-to-stop only
+        # covers the bootstrap host's OSDs and mon; degraded PGs anywhere fail
+        # the role's health_gate_ceph_blocking_checks.
         - name: Run the HA health gate once
           ansible.builtin.include_role:
             name: health-gate
@@ -109,44 +111,30 @@
         fail_msg: Operator aborted before any disruption.
       run_once: true
 
-    # Best-effort, like reboot.yml: a failed silence costs alert noise only.
     # Silences persist in Alertmanager's volume, so it covers the startup too.
     - name: Create an Alertmanager silence for every alert
-      ansible.builtin.shell: |
-        set -o pipefail
-        addr=$(docker exec prometheus_alertmanager \
-          sh -c "tr '\0' '\n' < /proc/1/cmdline" \
-          | sed -n 's/^--web.listen-address=//p')
-        docker exec prometheus_alertmanager amtool \
-          --alertmanager.url="http://${addr}" silence add \
-          --author cluster-power \
-          --duration "{{ cluster_power_silence_duration }}" \
-          --comment "full cluster shutdown" \
-          'alertname=~".+"'
-      args:
-        executable: /bin/bash
-      register: cluster_power_silence
-      changed_when: cluster_power_silence.rc | default(1) == 0
-      failed_when: false
-      timeout: "{{ cluster_power_command_timeout_seconds | int }}"
-      # A timeout bypasses failed_when; it must still not block.
-      ignore_errors: true  # noqa: ignore-errors
-      delegate_to: "{{ cluster_power_alertmanager_host }}"
+      ansible.builtin.import_tasks: tasks/alertmanager-silence-add.yml
+      vars:
+        silence_host: "{{ cluster_power_alertmanager_host }}"
+        silence_author: cluster-power
+        silence_duration: "{{ cluster_power_silence_duration }}"
+        silence_comment: full cluster shutdown
+        silence_matcher: 'alertname=~".+"'
       run_once: true
       when: not cluster_power_state.silence_id
 
     - name: Store the silence id
       ansible.builtin.set_fact:
         cluster_power_state: >-
-          {{ cluster_power_state | combine({'silence_id': cluster_power_silence.stdout | trim}) }}
+          {{ cluster_power_state | combine({'silence_id': alertmanager_silence.stdout | trim}) }}
       run_once: true
-      when: cluster_power_silence is changed
+      when: alertmanager_silence is changed
 
     # Only after GO: an aborted run (the dry run) must leave nothing that a
     # later run would resume from without a health gate. Written before any
     # unit is touched, so cluster-startup.yml can undo every later step.
     - name: Write the state file
-      ansible.builtin.copy:
+      ansible.builtin.copy: &state_file
         dest: "{{ cluster_power_state_path }}"
         content: "{{ cluster_power_state | to_nice_json }}\n"
         mode: "0600"
@@ -158,12 +146,12 @@
       ansible.builtin.debug:
         msg: >-
           Could not create an Alertmanager silence
-          (rc={{ cluster_power_silence.rc | default('timeout') }}); alerts will
+          (rc={{ alertmanager_silence.rc | default('timeout') }}); alerts will
           fire during the shutdown and startup.
       run_once: true
       when:
-        - cluster_power_silence is not skipped
-        - cluster_power_silence is not changed
+        - alertmanager_silence is not skipped
+        - alertmanager_silence is not changed
 
     # haproxy everywhere first (its own task, so no host stops nova_compute
     # while another still serves the API), then the rest in list order.
@@ -208,10 +196,7 @@
       when: cluster_power_state.vms | length == 0
 
     - name: Rewrite the state file with the VMs
-      ansible.builtin.copy:
-        dest: "{{ cluster_power_state_path }}"
-        content: "{{ cluster_power_state | to_nice_json }}\n"
-        mode: "0600"
+      ansible.builtin.copy: *state_file
       delegate_to: localhost
       become: false
       run_once: true
@@ -315,16 +300,8 @@
       timeout: "{{ cluster_power_command_timeout_seconds | int }}"
       when: inventory_hostname in groups['compute']
 
-    # ignore_errors on a probe keeps a host that became unreachable from
-    # stopping the play: it silently leaves ansible_play_hosts instead.
     - name: Assert no host dropped out of the play
-      ansible.builtin.assert:
-        that:
-          - ansible_play_hosts | sort == ansible_play_hosts_all | sort
-        fail_msg: >-
-          Lost hosts: {{ ansible_play_hosts_all | difference(ansible_play_hosts) }}.
-          Their state is unknown; stop here and check them.
-      run_once: true
+      ansible.builtin.import_tasks: tasks/assert-no-lost-hosts.yml
 
     - name: Set Ceph flags with ceph osd set
       ansible.builtin.command:

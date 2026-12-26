@@ -1,8 +1,8 @@
 ---
 ansible_user: debian
 
-ssh_authorized_keys_src: "{{ (inventory_dir | default(playbook_dir + '/..')) }}/private/authorized_keys"
-mail_passwd_client_src: "{{ (inventory_dir | default(playbook_dir + '/..')) }}/private/passwd.client"
+ssh_authorized_keys_src: "{{ inventory_dir }}/private/authorized_keys"
+mail_passwd_client_src: "{{ inventory_dir }}/private/passwd.client"
 mail_passwd_client_group: Debian-exim
 
 base_packages:
@@ -22,19 +22,18 @@ base_packages:
   - unattended-upgrades
   - logrotate
 
-chrony_pool_from: "pool 2.debian.pool.ntp.org iburst"
-chrony_pool_to: "pool 0.jp.pool.ntp.org iburst"
 cpu_governor: schedutil
 root_mail_alias: infra@cloudnative.tw
 mailname: cloudnative.tw
 
-grub_zswap_modules:
-  - zstd
-
 network_restart_delay_seconds: 15
+# What the reboot, health-check and cluster-startup checks expect. It does not
+# set the MTU: roles/network/templates/bond0.j2 has its own literal, so change
+# both together.
+bond0_mtu: 9000
 
 sysctl_config:
-  # --- Network buffer tuning (64 MiB max, sized for 25 GbE / 1 ms RTT) ---
+  # --- Network buffer tuning (64 MiB max) ---
   net.core.rmem_max: 67108864
   net.core.wmem_max: 67108864
   net.ipv4.tcp_rmem: "4096 131072 67108864"
@@ -66,7 +65,7 @@ sysctl_config:
   vm.max_map_count: 524288
   # --- Nova/QEMU memory overcommit (trust Nova scheduler, OOM killer handles rest) ---
   vm.overcommit_memory: 1
-  # --- OVN conntrack table (default 65536 too small for multi-VM tenant networking) ---
+  # --- OVN conntrack table (default 262144; raised for multi-VM tenant headroom) ---
   net.netfilter.nf_conntrack_max: 524288
   net.netfilter.nf_conntrack_tcp_timeout_established: 1800
   net.netfilter.nf_conntrack_tcp_timeout_time_wait: 30

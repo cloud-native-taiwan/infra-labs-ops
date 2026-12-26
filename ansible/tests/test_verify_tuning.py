@@ -1,6 +1,7 @@
-"""Logic tests for verify-tuning.yml's live RabbitMQ queue-type check.
+"""Logic tests for verify-tuning.yml's ring-buffer and live RabbitMQ
+queue-type checks.
 
-The check must mirror kolla-ansible's rabbitmq-ha-precheck durable-queue
+The RabbitMQ check must mirror kolla-ansible's rabbitmq-ha-precheck durable-queue
 assert (README prechecks skip that tag because reply queues are classic on
 purpose): every queue that is not reply_* or *_fanout must be quorum.
 """
@@ -32,6 +33,39 @@ def _live_task(name: str) -> dict:
     return task
 
 
+ETHTOOL = """Ring parameters for eth0:
+Pre-set maximums:
+RX:             8192
+RX Mini:        n/a
+TX:             {max_tx}
+Current hardware settings:
+RX:             8192
+RX Mini:        n/a
+TX:             {cur_tx}
+"""
+
+
+class VerifyTuningRingTests(unittest.TestCase):
+    def test_rx_and_tx_of_both_interfaces_must_be_at_max(self) -> None:
+        tasks = {t["name"]: t for t in load_yaml(PLAYBOOK)[0]["tasks"]}
+        self.assertEqual(tasks["Ring: get current settings"]["loop"],
+                         ["{{ interface1 }}", "{{ interface2 }}"])
+        check = tasks["Ring: assert RX and TX at max"]
+        results = [
+            {"item": "nic1", "stdout": ETHTOOL.format(max_tx=4096, cur_tx=1024)},
+            {"item": "nic2", "stdout": ETHTOOL.format(max_tx=0, cur_tx=512)},
+        ]
+        items = evaluate(check["loop"].strip("{} "), {"ring_info": {"results": results}})
+        outcome = {}
+        for result, direction in items:
+            env = {**trusted(check["vars"]), "item": [result, direction]}
+            key = (result["item"], direction)
+            outcome[key] = (evaluate(check["ansible.builtin.assert"]["that"], env)
+                            if evaluate(check["when"], env) else "skipped")
+        self.assertEqual(outcome, {("nic1", "RX"): True, ("nic1", "TX"): False,
+                                   ("nic2", "RX"): True, ("nic2", "TX"): "skipped"})
+
+
 class VerifyTuningRabbitMQTests(unittest.TestCase):
     def _facts(self) -> dict:
         task = _live_task("RabbitMQ live: parse queue types")
@@ -53,7 +87,3 @@ class VerifyTuningRabbitMQTests(unittest.TestCase):
     def test_assert_uses_offender_list(self) -> None:
         task = _live_task("RabbitMQ live: assert service queues are quorum")
         self.assertIn("rmq_service_queues_not_quorum", str(task["ansible.builtin.assert"]["that"]))
-
-
-if __name__ == "__main__":
-    unittest.main()

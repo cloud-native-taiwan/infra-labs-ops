@@ -96,7 +96,7 @@ Abbreviations and terms used across this repo and the fleet docs. New operators:
 | `private/` | In-repo directory for secrets, already `.gitignore`d |
 | `host_vars/<host>.yml` | Per-host variables (`node_num`, interface names, GRUB lists, etc.) |
 | `group_vars/all.yml` | Cross-group default values |
-| `validate.sh` | Local static validation (yamllint, ansible-lint, syntax, inventory, template) |
+| `validate.sh` | Local static validation (yamllint, ansible-lint, inventory, template, the tests in `ansible/tests/`, and pytest and ruff for each tool) |
 
 ## Tools and containers
 

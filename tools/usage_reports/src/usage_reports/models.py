@@ -1,8 +1,6 @@
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
 
 
 class ResourceKind(StrEnum):
@@ -19,20 +17,6 @@ class ResourceCost:
     hours: float
     cost: float
     status: str = ""
-
-
-@dataclass(frozen=True)
-class ResourceIndex:
-    """Once-per-run snapshot of every server keyed by id, so instance enrichment
-    is a dict lookup instead of an N+1 of per-resource GETs.
-
-    Storage is not indexed: CloudKitty reports it as a project-level aggregate
-    (resource_id=""), so storage rows never reach a per-resource lookup. A
-    per-volume index would need reintroducing here if per-volume itemization
-    ever lands.
-    """
-
-    servers: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -61,7 +45,6 @@ class ProjectUsage:
 
 @dataclass(frozen=True)
 class ProjectMember:
-    user_id: str
     user_name: str
     email: str
 
@@ -76,9 +59,3 @@ class ReportPeriod:
     @property
     def label(self) -> str:
         return f"{self.year:04d}-{self.month:02d}"
-
-
-@dataclass(frozen=True)
-class ReportData:
-    period: ReportPeriod
-    project: ProjectUsage

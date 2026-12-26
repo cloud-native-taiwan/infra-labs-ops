@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from usage_reports.models import (
     ProjectMember,
     ProjectUsage,
-    ReportData,
     ReportPeriod,
     ResourceCost,
     ResourceKind,
@@ -20,28 +18,20 @@ from usage_reports.services.email_service import (
     ResendEmailService,
     _admin_cc,
 )
+from tests.test_orchestrator import _period
 
 
-def _period() -> ReportPeriod:
-    return ReportPeriod(
-        year=2026,
-        month=5,
-        begin_utc=datetime(2026, 4, 30, 16, 0, tzinfo=timezone.utc),
-        end_utc=datetime(2026, 5, 31, 16, 0, tzinfo=timezone.utc),
-    )
-
-
-def _report(resources: tuple[ResourceCost, ...]) -> ReportData:
+def _report(resources: tuple[ResourceCost, ...]) -> tuple[ReportPeriod, ProjectUsage]:
     project = ProjectUsage(
         project_id="proj-1",
         project_name="<lab>alpha",  # intentional HTML chars to verify escaping
         resources=resources,
     )
-    return ReportData(period=_period(), project=project)
+    return _period(), project
 
 
-def _recipient(email: str = "alice@example.com") -> ProjectMember:
-    return ProjectMember(user_id="u-1", user_name="Alice", email=email)
+def _recipient() -> ProjectMember:
+    return ProjectMember(user_name="Alice", email="alice@example.com")
 
 
 def test_admin_cc_empty() -> None:
@@ -74,7 +64,7 @@ def test_render_includes_per_resource_breakdown(make_config) -> None:
         ),
     )
     service = ResendEmailService(config=make_config())
-    html = service._render(_report(resources), _recipient())
+    html = service._render(*_report(resources), _recipient())
 
     assert "web-server" in html
     assert "data" in html
@@ -111,7 +101,7 @@ def test_render_ae1_different_cpu_gen_rates(make_config) -> None:
         ),
     )
     service = ResendEmailService(config=make_config())
-    html = service._render(_report(resources), _recipient())
+    html = service._render(*_report(resources), _recipient())
 
     assert "4.8000" in html
     assert "1.2000" in html
@@ -131,17 +121,16 @@ def test_render_escapes_html_in_user_data(make_config) -> None:
         ),
     )
     service = ResendEmailService(config=make_config())
-    html = service._render(_report(resources), _recipient())
+    html = service._render(*_report(resources), _recipient())
     # Jinja2 autoescape converts < and > to entities; tags must not appear raw
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
-    # project_name also escaped
     assert "&lt;lab&gt;alpha" in html
 
 
 def test_render_empty_resources(make_config) -> None:
     service = ResendEmailService(config=make_config())
-    html = service._render(_report(()), _recipient())
+    html = service._render(*_report(()), _recipient())
     assert "No billable resources" in html
 
 
@@ -149,8 +138,7 @@ def test_send_dry_run_skips_resend(make_config) -> None:
     config = make_config(dry_run=True)
     service = ResendEmailService(config=config)
     with patch("usage_reports.services.email_service.resend") as mock_resend:
-        mock_resend.Emails.send = MagicMock()
-        service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
+        service.send_cost_report(*_report(()), _recipient(), idempotency_key="k")
         mock_resend.Emails.send.assert_not_called()
 
 
@@ -158,9 +146,8 @@ def test_send_calls_resend_with_payload(make_config) -> None:
     config = make_config(admin_email="ops@x.com")
     service = ResendEmailService(config=config)
     with patch("usage_reports.services.email_service.resend") as mock_resend:
-        sent = MagicMock()
-        mock_resend.Emails.send = sent
-        service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
+        sent = mock_resend.Emails.send
+        service.send_cost_report(*_report(()), _recipient(), idempotency_key="k")
         sent.assert_called_once()
         payload = sent.call_args.args[0]
         assert payload["to"] == "alice@example.com"
@@ -178,7 +165,7 @@ def test_send_bad_to_address_is_permanent_not_retried(make_config) -> None:
             "Invalid `to` field.", "validation_error", 422
         )
         with pytest.raises(RecipientRejectedError):
-            service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
+            service.send_cost_report(*_report(()), _recipient(), idempotency_key="k")
         assert mock_resend.Emails.send.call_count == 1
 
 
@@ -192,7 +179,7 @@ def test_send_sender_validation_error_stays_blocking(make_config) -> None:
             "Invalid `from` field.", "validation_error", 422
         )
         with pytest.raises(ValidationError):
-            service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
+            service.send_cost_report(*_report(()), _recipient(), idempotency_key="k")
         assert mock_resend.Emails.send.call_count == 1
 
 
@@ -201,6 +188,6 @@ def test_send_failure_retries_then_raises(make_config) -> None:
     with patch("usage_reports.services.email_service.resend") as mock_resend:
         mock_resend.Emails.send.side_effect = RuntimeError("boom")
         with pytest.raises(RuntimeError, match="boom"):
-            service.send_cost_report(_report(()), _recipient(), idempotency_key="k")
+            service.send_cost_report(*_report(()), _recipient(), idempotency_key="k")
         # STANDARD_RETRY attempts 3 times
         assert mock_resend.Emails.send.call_count == 3

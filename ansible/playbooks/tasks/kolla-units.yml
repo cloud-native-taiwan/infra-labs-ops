@@ -1,0 +1,23 @@
+---
+# Shared by reboot.yml and cluster-startup.yml. Registers kolla_units_raw,
+# which each playbook parses in its own play vars.
+- name: List enabled Kolla container units with systemctl list-unit-files
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - list-unit-files
+      - --type=service
+      - --state=enabled
+      - --no-legend
+      - kolla-*-container.service
+  register: kolla_units_raw
+  changed_when: false
+  # Some systemd versions exit 1 when the pattern matches no unit (a
+  # Ceph-only host). rc 1 is also systemctl's generic error, which
+  # prints to stderr (e.g. "Failed to connect to bus"), so only a quiet
+  # rc 1 counts as "no units"; reboot.yml asserts on the empty list.
+  failed_when: >-
+    kolla_units_raw.rc not in [0, 1]
+    or (kolla_units_raw.rc == 1
+        and kolla_units_raw.stderr | default('') | trim | length > 0)
+  timeout: "{{ reboot_command_timeout_seconds | int }}"

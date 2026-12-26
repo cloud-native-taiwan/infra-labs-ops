@@ -1,4 +1,3 @@
-# python:3.12-slim (linux/amd64 manifest: sha256:86d3e4424d5e963e60594a3a6b4d597cc4d41f5152fe67a97a40dca9ea092475)
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
 ARG TARGETARCH
@@ -50,14 +49,13 @@ RUN pip install --no-cache-dir --no-deps ./vendor/infra_labs_common
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps .
 
-# Copy and validate crontab
 COPY deploy/crontab /app/crontab
 RUN supercronic -test /app/crontab
 
 # Non-root user. account_automation writes /tmp/account-automation.lock
 # (world-writable in the base image) and its success metric into the
 # bind-mounted textfile directory, which the host keeps owned by uid 10001,
-# so no chown is needed in the image.
+# so the image does not prepare that directory.
 RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin account-automation && \
     chown -R account-automation:account-automation /app
 USER account-automation

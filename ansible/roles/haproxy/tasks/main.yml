@@ -11,7 +11,7 @@
 - name: Install HAProxy
   ansible.builtin.apt:
     name: haproxy
-    state: "{{ haproxy_package_state }}"
+    state: present
 
 - name: Ensure HAProxy certificate directory exists
   ansible.builtin.file:
@@ -71,20 +71,12 @@
   register: haproxy_tcp_listeners
   changed_when: false
   failed_when: false
-  when:
-    - haproxy_fail_on_port_conflict
-    - haproxy_service_state == "started"
+  when: haproxy_service_state == "started"
 
-- name: Build HAProxy edge port conflict regex
-  ansible.builtin.set_fact:
+- name: Fail when edge ports are still occupied
+  vars:
     haproxy_edge_port_pattern: >-
       :(?:{{ haproxy_http_port }}|{{ haproxy_https_port }})\s
-  when:
-    - haproxy_fail_on_port_conflict
-    - haproxy_service_state == "started"
-
-- name: Calculate non-HAProxy edge port conflicts
-  ansible.builtin.set_fact:
     haproxy_conflicting_listeners: >-
       {{
         haproxy_tcp_listeners.stdout_lines
@@ -93,11 +85,6 @@
         | select('search', haproxy_edge_port_pattern)
         | list
       }}
-  when:
-    - haproxy_fail_on_port_conflict
-    - haproxy_service_state == "started"
-
-- name: Fail when edge ports are still occupied
   ansible.builtin.fail:
     msg: >-
       HAProxy is configured for ports {{ haproxy_http_port }}/{{
@@ -106,9 +93,8 @@
       then rerun this playbook. This role intentionally does not remove or stop
       NGINX.
   when:
-    - haproxy_fail_on_port_conflict
     - haproxy_service_state == "started"
-    - haproxy_conflicting_listeners | default([]) | length > 0
+    - haproxy_conflicting_listeners | length > 0
 
 - name: Deploy HAProxy configuration
   ansible.builtin.template:
@@ -123,5 +109,5 @@
 - name: Enable and manage HAProxy service
   ansible.builtin.systemd:
     name: haproxy
-    enabled: "{{ haproxy_service_enabled }}"
+    enabled: true
     state: "{{ haproxy_service_state }}"

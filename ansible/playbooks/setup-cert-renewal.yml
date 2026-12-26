@@ -3,8 +3,7 @@
   hosts: deploy_host
   become: true
   vars:
-    remote_base: /opt/infra-labs-tools
-    remote_tool_dir: "{{ remote_base }}/cert-renewal"
+    remote_tool_dir: /opt/infra-labs-tools/cert-renewal
     # certbot is installed via `uv tool install certbot --with certbot-dns-cloudflare`
     uv_tool_bin: "/home/{{ ansible_user }}/.local/bin"
 
@@ -43,12 +42,9 @@
         - cert-renewal.service
         - cert-renewal.timer
 
-    - name: Reload systemd daemon
-      ansible.builtin.systemd:
-        daemon_reload: true
-
     - name: Enable and start certificate renewal timer
       ansible.builtin.systemd:
         name: cert-renewal.timer
         enabled: true
         state: started
+        daemon_reload: true

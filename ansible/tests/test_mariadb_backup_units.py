@@ -89,7 +89,3 @@ class MariadbBackupUnitTests(unittest.TestCase):
         plays = load_yaml(PLAYBOOKS / "verify-tuning.yml")
         (play,) = [p for p in plays if p["name"] == "Verify MariaDB backup timers"]
         self.assertEqual(play["hosts"], "deploy_host")
-
-
-if __name__ == "__main__":
-    unittest.main()

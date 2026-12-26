@@ -1,2 +1,0 @@
-"""Processor tests package."""
-

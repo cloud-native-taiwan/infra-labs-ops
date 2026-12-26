@@ -69,7 +69,3 @@ class CpuGovernorUnitTests(unittest.TestCase):
             calls, epp = _run("schedutil", driver)
             self.assertEqual(calls, "frequency-set -g schedutil", driver)
             self.assertEqual(epp, ["performance"] * 2, driver)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -13,8 +13,7 @@ LOGGER = logging.getLogger(__name__)
 # Minimum age of the delete-preview notification before an irreversible purge is
 # allowed. The preview (sent in the PENDING_DELETE stage) is the window in which
 # an operator can catch a mistaken ready_to_delete -- a typo or a wrong-row paste
-# -- before the next 02:00 cron acts on it. Enforcing this age turns the
-# two-step convention into an actual gate.
+# -- before the next 02:00 cron acts on it.
 #
 # Measured in calendar days because DeletePreviewSentAt has date (not timestamp)
 # granularity: we only know the day the preview was sent, not the time. Given the
@@ -32,9 +31,6 @@ def process(
     openstack: OpenStackService,
     email: EmailService,
 ) -> ProcessingResult:
-    del config
-    del email
-
     if row.status != Status.READY_TO_DELETE:
         return ProcessingResult.skip(row)
 

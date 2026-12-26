@@ -14,14 +14,11 @@ def process(
     openstack: OpenStackService,
     email: EmailService,
 ) -> ProcessingResult:
-    del config
-    del email
-
     if row.status != Status.RENEWAL:
         return ProcessingResult.skip(row)
 
     try:
-        recomputed = parse_duration(row.duration_raw)(today)
+        recomputed = today + parse_duration(row.duration_raw)
     except ValueError as exc:
         return ProcessingResult.failure(row, str(exc))
 

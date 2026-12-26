@@ -31,9 +31,6 @@
 # Valid options are ['centos', 'debian', 'rhel', 'ubuntu']
 kolla_base_distro: "debian"
 
-# Valid options are [ binary, source ]
-kolla_install_type: "source"
-
 # Do not override this unless you know what you are doing.
 openstack_release: "2026.2"
 
@@ -95,10 +92,6 @@ docker_namespace: "kolla"
 # Docker client timeout in seconds.
 #docker_client_timeout: 120
 
-#docker_configure_for_zun: "no"
-#containerd_configure_for_zun: "no"
-#containerd_grpc_gid: 42463
-
 ###################
 # Messaging options
 ###################
@@ -134,9 +127,6 @@ network_interface: "bond0.1113"
 # the 'network_interface'. These interfaces must contain an IP address.
 #kolla_external_vip_interface: "{{ network_interface }}"
 #api_interface: "{{ network_interface }}"
-# storage_interface / swift_*_interface are gone: kolla-ansible stopped reading
-# storage_interface in Zed and removed the Swift role in 2025.1. Ceph is
-# cephadm-managed outside kolla.
 tunnel_interface: "bond0.100"
 migration_interface: "bond0.101"
 #dns_interface: "{{ network_interface }}"
@@ -160,19 +150,8 @@ migration_interface: "bond0.101"
 neutron_external_interface: "bond0.2116,bond0.2240"
 neutron_bridge_name: "br-ex,br-ex2"
 
-# Valid options are [ openvswitch, ovn, linuxbridge, vmware_nsxv, vmware_nsxv3, vmware_dvs ]
-# if vmware_nsxv3 is selected, enable_openvswitch MUST be set to "no" (default is yes)
+# Valid options are [ openvswitch, ovn ]
 neutron_plugin_agent: "ovn"
-
-# Valid options are [ internal, infoblox ]
-#neutron_ipam_driver: "internal"
-
-# Configure Neutron upgrade option, currently Kolla support
-# two upgrade ways for Neutron: legacy_upgrade and rolling_upgrade
-# The variable "neutron_enable_rolling_upgrade: yes" is meaning rolling_upgrade
-# were enabled and opposite
-# Neutron rolling upgrade were enable by default
-#neutron_enable_rolling_upgrade: "yes"
 
 # Configure neutron logging framework to log ingress/egress connections to instances
 # for security groups rules. More information can be found here:
@@ -238,7 +217,7 @@ neutron_plugin_agent: "ovn"
 # TLS can be enabled.  When TLS is enabled, certificates must be provided to
 # allow clients to perform authentication.
 #kolla_enable_tls_internal: "no"
-kolla_enable_tls_external: "yes" #"{{ kolla_enable_tls_internal if kolla_same_external_internal_vip | bool else 'no' }}"
+kolla_enable_tls_external: "yes"
 kolla_certificates_dir: "{{ node_config }}/certificates"
 kolla_external_fqdn_cert: "{{ kolla_certificates_dir }}/haproxy.pem"
 #kolla_internal_fqdn_cert: "{{ kolla_certificates_dir }}/haproxy-internal.pem"
@@ -281,13 +260,6 @@ kolla_external_fqdn_cert: "{{ kolla_certificates_dir }}/haproxy.pem"
 #letsencrypt_key_type: "ec256"
 
 ####################
-# LetsEncrypt certificate server options
-####################
-#letsencrypt_cert_server: "https://acme-v02.api.letsencrypt.org/directory"
-# attempt to renew Let's Encrypt certificate every 12 hours
-#letsencrypt_cron_renew_schedule:  "0   */12   *   *   *"
-
-####################
 # LetsEncrypt external account binding options
 ####################
 #letsencrypt_external_account_binding: "no"
@@ -298,7 +270,7 @@ kolla_external_fqdn_cert: "{{ kolla_certificates_dir }}/haproxy.pem"
 # Region options
 ################
 # Use this option to change the name of this region.
-#openstack_region_name: "ty7"
+#openstack_region_name: "RegionOne"
 
 # Use this option to define a list of region names - only needs to be configured
 # in a multi-region deployment, and then only in the *first* region.
@@ -372,17 +344,11 @@ enable_grafana: "yes"
 #enable_horizon_octavia: "{{ enable_octavia | bool }}"
 #enable_horizon_tacker: "{{ enable_tacker | bool }}"
 #enable_horizon_trove: "{{ enable_trove | bool }}"
-#enable_horizon_venus: "{{ enable_venus | bool }}"
 #enable_horizon_watcher: "{{ enable_watcher | bool }}"
-#enable_horizon_zun: "{{ enable_zun | bool }}"
-# enable_influxdb has been removed in kolla-ansible 2026.1 (influxdb v1
-# EOL, no v2 plan) -- see release note drop-influxdb-telegraf. CloudKitty
-# storage uses opensearch instead (see cloudkitty_storage_backend below).
 #enable_ironic: "no"
 #enable_ironic_neutron_agent: "no"
 #enable_ironic_prometheus_exporter: "{{ enable_ironic | bool and enable_prometheus | bool }}"
 #enable_iscsid: "{{ enable_cinder | bool and enable_cinder_backend_iscsi | bool }}"
-#enable_kuryr: "no"
 #enable_magnum: "no"
 #enable_manila: "no"
 #enable_manila_backend_generic: "no"
@@ -407,7 +373,6 @@ enable_neutron_provider_networks: "yes"
 #enable_neutron_sfc: "no"
 #enable_neutron_trunk: "no"
 #enable_neutron_metering: "no"
-#enable_neutron_infoblox_ipam_agent: "no"
 #enable_neutron_port_forwarding: "no"
 #enable_nova_serialconsole_proxy: "no"
 #enable_nova_ssh: "yes"
@@ -441,15 +406,11 @@ opensearch_hard_retention_period_days: 7
 enable_prometheus: "yes"
 enable_proxysql: "yes"
 enable_valkey: "yes"
-enable_redis: "no"
 enable_skyline: "yes"
 #enable_tacker: "no"
-#enable_telegraf: "no"
 #enable_trove: "no"
 #enable_trove_singletenant: "no"
-#enable_venus: "no"
 #enable_watcher: "no"
-#enable_zun: "no"
 
 #############
 # S3 options
@@ -536,7 +497,7 @@ rabbitmq_allowed_upgrades:
 
 # Whether or not to apply changes to service user passwords when services are
 # reconfigured
-#update_keystone_service_user_passwords: "true"
+#update_keystone_service_user_passwords: "false"
 
 ########################
 # Glance - Image Options
@@ -544,7 +505,6 @@ rabbitmq_allowed_upgrades:
 # Configure image backend.
 glance_backend_ceph: "yes"
 glance_backend_file: "no"
-#glance_backend_vmware: "no"
 #glance_backend_s3: "no"
 #enable_glance_image_cache: "no"
 #glance_enable_property_protection: "no"
@@ -581,16 +541,11 @@ glance_backend_file: "no"
 # Valid options are [ file, ceph ]
 #gnocchi_backend_storage: "file"
 
-# Valid options are [redis, '']
-#gnocchi_incoming_storage: "{{ 'redis' if enable_redis | bool else '' }}"
-
 ################################
 # Cinder - Block Storage Options
 ################################
 # Enable / disable Cinder backends
 cinder_backend_ceph: "yes"
-#cinder_backend_vmwarevc_vmdk: "no"
-#cinder_backend_vmware_vstorage_object: "no"
 #cinder_volume_group: "cinder-volumes"
 # Valid options are [ '', valkey, etcd ]. 2026.2 default resolves to valkey here.
 #cinder_coordination_backend: "{{ 'valkey' if enable_valkey | bool else 'etcd' if enable_etcd | bool else '' }}"
@@ -615,31 +570,18 @@ cinder_backend_ceph: "yes"
 #######################
 # Cloudkitty options
 #######################
-# Valid options are 'gnocchi' or 'prometheus'. We use the prometheus
-# collector to avoid deploying Ceilometer/Gnocchi -- the cluster already
-# runs prometheus + the openstack exporter, which exposes the metrics
-# CloudKitty needs (kolla-ansible has supported the prometheus collector
-# since the Zed release).
+# prometheus avoids deploying Ceilometer/Gnocchi; see docs/adr/0009-cloudkitty-metering.md.
 cloudkitty_collector_backend: "prometheus"
-# The fetcher enumerates the scopes (projects) to rate. It MUST match the
-# collector: with the prometheus collector, leaving this at the role
-# default ('keystone') makes the role render a [fetcher_keystone] block
-# and omit [fetcher_prometheus] -- so the prometheus scope-discovery
-# metric (openstack_identity_project_info) is never queried and nothing
-# is collected. Setting it here makes the role render [fetcher_prometheus]
-# with the required `metric` and `scope_attribute = id` keys.
+# MUST match the collector: with the prometheus collector, the role default
+# ('keystone') finds no scopes, so nothing is metered.
 cloudkitty_fetcher_backend: "prometheus"
-# Valid options in kolla-ansible 2026.1 are 'sqlalchemy', 'opensearch',
-# or 'elasticsearch'. influxdb is no longer an option -- kolla-ansible
-# dropped influxdb deployment in 2026.1 (community-EOL v1, no v2 plan,
-# see release note drop-influxdb-telegraf).
+# Valid options are 'sqlalchemy', 'opensearch', or 'elasticsearch'.
 #
 # We use opensearch (CloudKitty storage v2): sqlalchemy is v1-only and
 # v1 storage does not support the /v2/task/reprocesses API that the
 # rate-card runbook uses to re-rate historical windows after a rate
 # change. Setting this to 'opensearch' auto-enables the opensearch
-# service via the enable_opensearch expression above; we explicitly
-# disable the dashboards UI we do not need.
+# service via the enable_opensearch expression above.
 cloudkitty_storage_backend: "opensearch"
 
 ###################
@@ -650,8 +592,8 @@ designate_backend: "bind9"
 designate_ns_record: 
   - "ns1.cloudnative.tw"
   - "ns2.cloudnative.tw"
-# Valid options are [ '', redis ]
-#designate_coordination_backend: "{{ 'redis' if enable_redis|bool else '' }}"
+# Valid options are [ '', valkey ]
+#designate_coordination_backend: "{{ 'valkey' if enable_valkey | bool else '' }}"
 designate_enable_notifications_sink: "yes"
 
 ########################
@@ -699,21 +641,8 @@ horizon_listen_port: 8081
 #############################
 # dnsmasq bind interface for Ironic Inspector, by default is network_interface
 #ironic_dnsmasq_interface: "{{ network_interface }}"
-# The following value must be set when enabling ironic, the value format is
-# "192.168.0.10,192.168.0.100,255.255.255.0" the last being an optional netmask.
-#ironic_dnsmasq_dhcp_range:
 # PXE bootloader file for Ironic Inspector, relative to /tftpboot.
 #ironic_dnsmasq_boot_file: "pxelinux.0"
-
-# Configure ironic upgrade option, due to currently kolla support
-# two upgrade ways for ironic: legacy_upgrade and rolling_upgrade
-# The variable "ironic_enable_rolling_upgrade: yes" is meaning rolling_upgrade
-# were enabled and opposite
-# Rolling upgrade were enable by default
-#ironic_enable_rolling_upgrade: "yes"
-
-# List of extra kernel parameters passed to the kernel used during inspection
-#ironic_inspector_kernel_cmdline_extras: []
 
 ######################################
 # Manila - Shared File Systems Options
@@ -762,16 +691,6 @@ horizon_listen_port: 8081
 #manila_glusterfs_target:
 #manila_glusterfs_mount_point_base:
 
-###################################
-# VMware - OpenStack VMware support
-###################################
-#vmware_vcenter_host_ip:
-#vmware_vcenter_host_username:
-#vmware_vcenter_host_password:
-#vmware_datastore_name:
-#vmware_vcenter_name:
-#vmware_vcenter_cluster_name:
-
 ############
 # Prometheus
 ############
@@ -788,10 +707,9 @@ enable_prometheus_ceph_mgr_exporter: "yes"
 #enable_prometheus_openstack_exporter: "{{ enable_prometheus | bool }}"
 #enable_prometheus_elasticsearch_exporter: "{{ enable_prometheus | bool and enable_elasticsearch | bool }}"
 enable_prometheus_blackbox_exporter: "yes"
-# Public-endpoint HTTPS probes for TLS cert-expiry and reachability detection.
-# The blackbox exporter ships no probe targets by default, so the blackbox_exporter
-# scrape job is not rendered until this list is non-empty. Format per Kolla's
-# relabel regex is "<service>:<module>:<target>"; both modules below are stock
+# Public-endpoint HTTPS probes for TLS cert-expiry and reachability detection,
+# added to Kolla's default endpoint list. Format per Kolla's relabel regex is
+# "<service>:<module>:<target>"; both modules below are stock
 # (kolla/.../prometheus-blackbox-exporter.yml.j2) and both emit
 # probe_ssl_earliest_cert_expiry + probe_success. Alerts live in
 # kolla/config/prometheus/blackbox-alerts.rules and key on the instance label, so
@@ -842,13 +760,8 @@ prometheus_cmdline_extras: "--query.timeout=1m --storage.tsdb.retention.size=30G
 # ansible/playbooks/setup-control-plane-alert-collector.yml and
 # docs/runbooks/control-plane-alerts.md).
 #
-# Kolla runs node_exporter with the host rootfs bind-mounted read-only at /host
-# (--path.rootfs=/host), so the host dir is visible inside the container at
-# /host/var/lib/node_exporter/textfile_collector with no extra-volume knob
-# needed (stock Kolla exposes none). DEPLOY-TIME VERIFY before building U3: this
-# rides the /host mount -- confirm it exists on the running node_exporter
-# container (docker inspect <node_exporter> | grep /host). If a future Kolla
-# drops that mount, this becomes a container-override instead of a flag change.
+# The /host prefix depends on Kolla's default bind mount of the host rootfs at
+# /host in the node_exporter container.
 prometheus_node_exporter_cmdline_extras: "--collector.pressure --collector.textfile.directory=/host/var/lib/node_exporter/textfile_collector"
 #prometheus_openstack_exporter_cmdline_extras:
 
@@ -869,28 +782,10 @@ prometheus_ceph_mgr_exporter_endpoints:
 prometheus_openstack_exporter_timeout: 1m
 prometheus_openstack_exporter_interval: 2m
 
-#########
-# Freezer
-#########
-# Freezer can utilize two different database backends, elasticsearch or mariadb.
-# Elasticsearch is preferred, however it is not compatible with the version deployed
-# by kolla-ansible. You must first setup an external elasticsearch with 2.3.0.
-# By default, kolla-ansible deployed mariadb is the used database backend.
-#freezer_database_backend: "mariadb"
-
-##########
-# Telegraf
-##########
-# Configure telegraf to use the docker daemon itself as an input for
-# telemetry data.
-#telegraf_enable_docker_input: "no"
-
 ##########################################
 # Octavia - openstack loadbalancer Options
 ##########################################
 # Whether to run Kolla Ansible's automatic configuration for Octavia.
-# NOTE: if you upgrade from Ussuri, you must set `octavia_auto_configure` to `no`
-# and keep your other Octavia config like before.
 octavia_auto_configure: no
 
 # OVN provider only: we do not run amphorae, so the amphora driver and its

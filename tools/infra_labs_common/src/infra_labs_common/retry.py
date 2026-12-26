@@ -2,10 +2,6 @@
 
 Only transient faults are retried; 4xx / auth / validation errors are not,
 because repeating them just amplifies load or duplicates side effects.
-
-This module imports tenacity / requests / keystoneauth1. It is imported only by
-host tools that already pin those (account_automation, usage_reports); the
-stdlib-only consumer (period_reconcile) never imports it.
 """
 from __future__ import annotations
 
@@ -20,11 +16,6 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-# Only transient faults are worth retrying. Retrying 4xx / auth / validation
-# errors just repeats a request that will keep failing (and can amplify load or
-# duplicate side effects). Retried faults are: network connection failures,
-# request timeouts, and HTTP 5xx / service-unavailable responses raised by
-# openstacksdk, keystoneauth, or requests.
 _TRANSIENT_EXCEPTION_TYPES: tuple[type[BaseException], ...] = (
     ConnectionError,
     TimeoutError,

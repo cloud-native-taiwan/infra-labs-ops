@@ -1,18 +1,12 @@
-"""Structure tests for the health-gate role and per-host hazards metadata.
-
-Mirrors the pytest-over-YAML idiom used by test_ceph_schema.py and
-test_live_host_sync.py: parse the YAML/structure on disk and assert the
-contract, without touching any live host.
-"""
+"""Structure tests for the health-gate role and per-host hazards metadata."""
 
 import json
 import unittest
 from pathlib import Path
 
-from conftest import evaluate, iter_tasks, load_yaml, trusted
+from conftest import evaluate, inventory_groups, iter_tasks, load_yaml, trusted
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = ANSIBLE_DIR.parent
 ROLE_DIR = ANSIBLE_DIR / "roles/health-gate"
 HOST_VARS_DIR = ANSIBLE_DIR / "host_vars"
 UPGRADE_PLAYBOOK = ANSIBLE_DIR / "playbooks/upgrade.yml"
@@ -31,23 +25,6 @@ MANAGED_HOSTS = (
     "openstack02",
     "openstack01",
 )
-
-
-def parse_inventory_group(path: Path, group_name: str) -> list[str]:
-    members = []
-    current_group = None
-
-    for raw_line in path.read_text().splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            current_group = line[1:-1]
-            continue
-        if current_group == group_name:
-            members.append(line.split()[0])
-
-    return members
 
 
 class HealthGateRoleStructureTests(unittest.TestCase):
@@ -122,11 +99,35 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         self.assertIn("delegate_to", text)
         self.assertIn("loop: \"{{ groups[health_gate_controller_group] }}\"", text)
 
+    def test_rabbitmq_assert_rejects_partition_short_view_and_missing_keys(self) -> None:
+        tasks = {t["name"]: t for t in load_yaml(ROLE_DIR / "tasks/rabbitmq.yml")}
+        task = tasks["Assert no node reports a partition and all see full membership"]
+
+        def ok(status: dict) -> bool:
+            env = {**trusted(task["vars"]), "health_gate_rabbitmq_expected_size": "3",
+                   "item": {"item": "openstack01", "stdout": json.dumps(status)}}
+            return all(evaluate(cond, env) for cond in task["ansible.builtin.assert"]["that"])
+
+        full = ["rabbit@1", "rabbit@2", "rabbit@4"]
+        self.assertTrue(ok({"running_nodes": full, "partitions": {}}))
+        self.assertFalse(ok({"running_nodes": full[:2], "partitions": {}}))
+        self.assertFalse(ok({"running_nodes": full, "partitions": {"rabbit@1": ["rabbit@2"]}}))
+        self.assertFalse(ok({"running_nodes": full}))
+        self.assertFalse(ok({"partitions": {}}))
+
     def test_ceph_check_uses_ok_to_stop_and_bootstrap_host(self) -> None:
-        text = (ROLE_DIR / "tasks/ceph.yml").read_text()
-        self.assertIn("ok-to-stop", text)
-        self.assertIn("cephadm", text)
-        self.assertIn("health_gate_ceph_host", text)
+        tasks = {t["name"]: t for t in load_yaml(ROLE_DIR / "tasks/ceph.yml")}
+        check = tasks["Check ceph osd ok-to-stop for the target host's OSDs"]
+        argv = evaluate(
+            check["ansible.builtin.command"]["argv"].strip()[2:-2], {"health_gate_target_osds": [3, 4]}
+        )
+        self.assertEqual(argv, ["cephadm", "shell", "--", "ceph", "osd", "ok-to-stop", "3", "4"])
+        self.assertEqual(check["delegate_to"], "{{ health_gate_ceph_host }}")
+        assertion = tasks["Assert the target host's OSDs are ok-to-stop"]
+        self.assertIn(
+            f"{check['register']}.rc | default(1) == 0", assertion["ansible.builtin.assert"]["that"]
+        )
+        self.assertEqual(assertion["when"], check["when"])
 
     def test_ceph_health_warn_refused_by_default(self) -> None:
         """Fail closed: accepting HEALTH_WARN must be an explicit opt-in."""
@@ -140,12 +141,14 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         form). The parse must use split-into-dict, and every .get() must
         default to a value the Synced/Primary/ON/size assert rejects."""
         text = (ROLE_DIR / "tasks/galera.yml").read_text()
+        defaults = load_yaml(ROLE_DIR / "defaults/main.yml")
         self.assertNotIn("regex_search(", text)
+        self.assertNotIn("regex_search(", defaults["health_gate_galera_wsrep"])
         tasks = galera_tasks()
-        parse_vars = trusted(tasks["Parse wsrep state per node"]["vars"])
+        parse_vars = trusted({**defaults, **tasks["Parse wsrep state per node"]["vars"]})
 
         def parse(item: dict) -> dict:
-            return evaluate("_health_gate_wsrep", {**parse_vars, "item": item})
+            return evaluate("health_gate_galera_wsrep", {**parse_vars, "item": item})
 
         joining = parse({"stdout_lines": [
             "WSREP_LOCAL_STATE_COMMENT\tJoining: receiving State Transfer",
@@ -177,10 +180,11 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         synced = ["WSREP_LOCAL_STATE_COMMENT\tSynced", "WSREP_CLUSTER_SIZE\t3",
                   "WSREP_CLUSTER_STATUS\tPrimary", "WSREP_READY\tON"]
         shrunk = [line.replace("\t3", "\t2") for line in synced]
+        defaults = load_yaml(ROLE_DIR / "defaults/main.yml")
 
         def done(lines: list[str], wait: bool) -> bool:
             result = evaluate(task["until"], {
-                **trusted(task["vars"]),
+                **trusted({**defaults, **task["vars"]}),
                 "_health_gate_galera_raw": {"rc": 0, "stdout_lines": lines},
                 "health_gate_galera_wait_for_sync": wait,
                 "health_gate_galera_expected_size": "3",
@@ -191,7 +195,6 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         self.assertTrue(done(shrunk, wait=False))
         self.assertFalse(done(shrunk, wait=True))
         self.assertTrue(done(synced, wait=True))
-        defaults = load_yaml(ROLE_DIR / "defaults/main.yml")
         self.assertFalse(defaults["health_gate_galera_wait_for_sync"])
 
     def test_ovn_check_probes_controller_liveness(self) -> None:
@@ -203,14 +206,15 @@ class HealthGateRoleStructureTests(unittest.TestCase):
         self.assertIn("(item.stdout | default('') | trim) == 'connected'", text)
 
     def test_no_emojis_in_role_files(self) -> None:
-        for path in ROLE_DIR.rglob("*"):
-            if not path.is_file():
-                continue
-            text = path.read_text()
-            self.assertTrue(
-                all(ord(ch) < 0x1F000 for ch in text),
-                f"emoji-range character found in {path.name}",
-            )
+        for role in ("health-gate", "control-plane-alert-collector"):
+            for path in (ANSIBLE_DIR / "roles" / role).rglob("*"):
+                if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
+                    continue
+                text = path.read_text()
+                self.assertTrue(
+                    all(ord(ch) < 0x1F000 for ch in text),
+                    f"emoji-range character found in {role}/{path.name}",
+                )
 
 
 class HazardSchemaTests(unittest.TestCase):
@@ -229,7 +233,6 @@ class HazardSchemaTests(unittest.TestCase):
         for host in MANAGED_HOSTS:
             for index, entry in enumerate(self._hazards_for(host)):
                 with self.subTest(host=host, index=index, key=entry.get("key")):
-                    self.assertIsInstance(entry, dict)
                     for key in required:
                         self.assertIn(key, entry, f"{host}[{index}] missing {key}")
                         self.assertTrue(str(entry[key]).strip(), f"{host}[{index}] empty {key}")
@@ -266,7 +269,7 @@ class HazardSchemaTests(unittest.TestCase):
     def test_managed_hosts_inventory_follows_canary_tier_order(self) -> None:
         """reboot.yml uses inventory order, so managed_hosts must be sorted by
         host_vars canary_tier."""
-        inventory_order = parse_inventory_group(ANSIBLE_DIR / "hosts", "managed_hosts")
+        inventory_order = inventory_groups(ANSIBLE_DIR / "hosts")["managed_hosts"]
         tiers = {}
         for host in inventory_order:
             for entry in self._hazards_for(host):
@@ -319,6 +322,9 @@ class RollingRebootPlaybookTests(unittest.TestCase):
 
     def test_reboot_playbook_covers_planned_safety_checks(self) -> None:
         text = REBOOT_PLAYBOOK.read_text()
+        for task in iter_tasks(load_yaml(REBOOT_PLAYBOOK)[0]["tasks"]):
+            if imported := task.get("ansible.builtin.import_tasks"):
+                text += (REBOOT_PLAYBOOK.parent / imported).read_text()
         for expected in (
             "uname -r",
             "virsh list --name --state-running",
@@ -449,7 +455,3 @@ class NetworkRefusalTests(unittest.TestCase):
             all(t["ansible.builtin.assert"].get("fail_msg") for t in nic_asserts),
             "NIC assert needs a fail_msg reason",
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -37,13 +37,6 @@ def network_tasks() -> list[dict]:
     return load_yaml(NETWORK_DIR / "tasks/main.yml")
 
 
-def gate_includes(tasks: list[dict]) -> list[tuple[int, dict]]:
-    return [
-        (i, t) for i, t in enumerate(tasks)
-        if t.get("ansible.builtin.include_role", {}).get("name") == "health-gate"
-    ]
-
-
 class NetworkPlaySerialTests(unittest.TestCase):
     def test_network_is_applied_somewhere(self) -> None:
         self.assertTrue(plays_applying_network(), "expected bootstrap.yml to apply network")
@@ -91,7 +84,10 @@ class NetworkRoleGateTests(unittest.TestCase):
         names = [t.get("name") for t in tasks]
         deploy = names.index("Deploy bond0 template")
         flush = next(i for i, t in enumerate(tasks) if t.get("ansible.builtin.meta") == "flush_handlers")
-        gates = gate_includes(tasks)
+        gates = [
+            (i, t) for i, t in enumerate(tasks)
+            if t.get("ansible.builtin.include_role", {}).get("name") == "health-gate"
+        ]
         self.assertEqual(len(gates), 2, "one pre-restart gate, one post-restart wait")
         (pre_i, pre), (post_i, post) = gates
         self.assertLess(pre_i, deploy)
@@ -124,15 +120,12 @@ class CephWaitModeTests(unittest.TestCase):
     poll that waits for an acceptable status instead of failing on the first
     reading (used after a network restart, when OSD heartbeats recover)."""
 
-    def _health_task(self) -> dict:
-        return next(
+    def _done(self, status: str, wait: bool, rc: int = 0) -> bool:
+        defaults = load_yaml(HEALTH_GATE_DIR / "defaults/main.yml")
+        task = next(
             t for t in load_yaml(HEALTH_GATE_DIR / "tasks/ceph.yml")
             if t["name"] == "Check Ceph cluster health"
         )
-
-    def _done(self, status: str, wait: bool, rc: int = 0) -> bool:
-        defaults = load_yaml(HEALTH_GATE_DIR / "defaults/main.yml")
-        task = self._health_task()
         result = evaluate(task["until"], {
             **trusted(defaults),
             **trusted(task.get("vars", {})),
@@ -163,7 +156,3 @@ class CephWaitModeTests(unittest.TestCase):
         )
         self.assertIn("health_gate_ceph_wait_for_health", str(task["retries"]))
         self.assertIn("_health_gate_ceph_ok_to_stop.rc == 0", task["until"])
-
-
-if __name__ == "__main__":
-    unittest.main()

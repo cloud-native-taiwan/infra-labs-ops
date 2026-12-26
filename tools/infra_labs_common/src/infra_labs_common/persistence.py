@@ -20,12 +20,10 @@ def atomic_write_json(
     payload: object,
     *,
     tmp_prefix: str,
-    indent: int = 2,
-    sort_keys: bool = True,
 ) -> None:
     """Serialize ``payload`` to JSON and write it to ``path`` atomically
     (see ``atomic_write_text``)."""
-    text = json.dumps(payload, indent=indent, sort_keys=sort_keys)
+    text = json.dumps(payload, indent=2, sort_keys=True)
     atomic_write_text(path, text, tmp_prefix=tmp_prefix)
 
 

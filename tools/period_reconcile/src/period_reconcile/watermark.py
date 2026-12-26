@@ -40,8 +40,6 @@ _LABEL_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 @dataclass(frozen=True)
 class Watermark:
-    """Immutable snapshot of a job's reconcile progress."""
-
     job: str
     last_success_label: str | None
     updated_at: datetime | None
@@ -71,8 +69,6 @@ def load_watermark(path: str, job: str) -> Watermark:
             "Inspect/repair the file -- treating it as empty could re-run or "
             "skip closed periods."
         ) from exc
-    except OSError as exc:
-        raise RuntimeError(f"Cannot read watermark at {path}: {exc}") from exc
 
     if not isinstance(raw, dict):
         raise RuntimeError(f"Watermark at {path} is not a JSON object.")

@@ -15,7 +15,7 @@ This directory is the entry point for the Infra Labs Ansible configuration. All 
 | [`host_vars/`](host_vars) | Per-host variables (`node_num`, `interface1/2`, GRUB lists, ...) |
 | [`playbooks/`](playbooks) | All playbooks (see list below) |
 | [`roles/`](roles) | Ansible roles (see list below) |
-| [`scripts/`](scripts) | `validate.sh` (yamllint / ansible-lint / syntax / inventory / template rendering) |
+| [`scripts/`](scripts) | `validate.sh` (yamllint / ansible-lint on every playbook / inventory / template rendering / every test in `tests/`, which needs `promtool` / pytest and ruff for each tool) |
 | [`tests/`](tests) | Python tests for inventory and templates |
 | `collections/` | Pinned Ansible collections |
 | `private/` | Sensitive files (`authorized_keys`, `passwd.client`, `tools/<name>/`), **not in git** |

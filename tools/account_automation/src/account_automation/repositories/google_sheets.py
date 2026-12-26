@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import gspread
+from gspread.utils import rowcol_to_a1
 
 from account_automation.config import AppConfig
 from account_automation.models import InvalidRow, RowUpdate, SheetRow
@@ -36,14 +37,15 @@ class GoogleSheetsRepository:
             EXPIRY_EMAIL_SENT_AT_COLUMN: _find_column_index(
                 headers, EXPIRY_EMAIL_SENT_AT_COLUMN
             ),
+            DELETE_PREVIEW_SENT_AT_COLUMN: _find_column_index(
+                headers, DELETE_PREVIEW_SENT_AT_COLUMN
+            ),
         }
-        idx = _find_column_index_optional(headers, DELETE_PREVIEW_SENT_AT_COLUMN)
-        if idx is not None:
-            self._column_indices[DELETE_PREVIEW_SENT_AT_COLUMN] = idx
 
     @STANDARD_RETRY
     def read_all_rows(self) -> tuple[SheetRow | InvalidRow, ...]:
-        records = self._worksheet.get_all_records(head=1)
+        # As text: gspread would turn the username "007" into 7, another account.
+        records = self._worksheet.get_all_records(head=1, numericise_ignore=["all"])
         return tuple(
             parse_record(record, row_number)
             for row_number, record in enumerate(records, start=2)
@@ -57,11 +59,10 @@ class GoogleSheetsRepository:
 
         batch = [
             {
-                "range": _to_a1(self._column_indices[column_name], update.row_number),
+                "range": rowcol_to_a1(update.row_number, self._column_indices[column_name]),
                 "values": [[value]],
             }
             for column_name, value in serialized_update.items()
-            if column_name in self._column_indices
         ]
         self._worksheet.batch_update(batch)
 
@@ -71,13 +72,6 @@ def _find_column_index(headers: list[str], column_name: str) -> int:
         return headers.index(column_name) + 1
     except ValueError as exc:
         raise ValueError(f"Missing required column: {column_name}") from exc
-
-
-def _find_column_index_optional(headers: list[str], column_name: str) -> int | None:
-    try:
-        return headers.index(column_name) + 1
-    except ValueError:
-        return None
 
 
 def _load_service_account_info(raw_value: str) -> dict[str, object]:
@@ -102,12 +96,3 @@ def _load_service_account_info(raw_value: str) -> dict[str, object]:
         )
 
     return payload
-
-
-def _to_a1(column_number: int, row_number: int) -> str:
-    letters = []
-    remaining = column_number
-    while remaining > 0:
-        remaining, remainder = divmod(remaining - 1, 26)
-        letters.append(chr(ord("A") + remainder))
-    return f"{''.join(reversed(letters))}{row_number}"

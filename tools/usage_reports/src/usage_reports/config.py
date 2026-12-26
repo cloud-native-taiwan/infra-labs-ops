@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from infra_labs_common.env_config import (
     ENV_PREFIX,
     get_bool,
-    get_field,
     get_optional,
     is_empty,
 )
@@ -43,8 +42,8 @@ def load_config(require_all: bool = True) -> AppConfig:
     config = AppConfig(
         openstack_cloud=get_optional("OPENSTACK_CLOUD", "openstack"),
         cloudkitty_endpoint_override=get_optional("CLOUDKITTY_ENDPOINT_OVERRIDE", ""),
-        resend_api_key=get_field("RESEND_API_KEY", require_all),
-        resend_from_email=get_field("RESEND_FROM_EMAIL", require_all),
+        resend_api_key=get_optional("RESEND_API_KEY", ""),
+        resend_from_email=get_optional("RESEND_FROM_EMAIL", ""),
         admin_email=get_optional("ADMIN_EMAIL", ""),
         report_timezone=get_optional("REPORT_TIMEZONE", "Asia/Taipei"),
         delivery_manifest_path=get_optional(

@@ -237,8 +237,9 @@ storage.
    `STORAGE_RATE_GB_MONTH`, `GPU_RATE_HOUR`, `MULTIPLIER`) at the top of
    `tools/usage_reports/scripts/rate.py`. The defaults match the rate
    table above.
-4. Apply from an admin-scoped shell with `python-cloudkittyclient` and
-   `jq` available:
+4. Apply from an admin-scoped shell with `python-cloudkittyclient`, `jq`,
+   `curl` and `python3` available, on a host that can reach the internal rating
+   endpoint:
    ```
    ./tools/usage_reports/scripts/setup_pyscript.sh
    ```
@@ -260,8 +261,26 @@ storage.
    ```
    ./tools/usage_reports/scripts/setup_pyscript.sh
    ```
-   The script is idempotent -- pyscripts upsert is by name, so the
-   existing stored script is updated in place.
+   This is not an in-place update: CloudKitty refuses to change a script
+   that has started, so the bootstrap deletes the stored script and creates
+   a new one of the same name. It is safe to re-run. It first checks that
+   `rate.py` is readable, not empty and compiles, and changes nothing if
+   not. Before deleting the stored script it saves that script's source to a
+   private temporary file, and deletes nothing if it cannot. If it reports
+   `create failed`, it lists the stored scripts again and says what is there.
+   When the new script turns out to be stored (the response was lost), it
+   continues. When no script is stored, it puts the previous one back and
+   exits with an error. The restored script has a new start date, so do not
+   reprocess earlier periods until a re-run succeeds. If restoring fails too,
+   or this was a first install, new periods rate at $0 until a re-run
+   succeeds. The saved file is removed on success; on any failure it is kept
+   and its path is printed.
+
+   The new script gets a start date of 2014-01-01, so it applies to every
+   past period that is reprocessed. Do not upload a new version with `openstack
+   rating pyscript create`: its start defaults to the time the CloudKitty API
+   process started, it cannot set a past one, and reprocessing earlier
+   periods would then store them at $0.
 3. Re-rate historical periods (next section) if the change should apply
    to data already in storage.
 
@@ -271,6 +290,14 @@ After a rate change, past periods still hold the old prices. Re-rating
 is driven by CloudKitty's v2 reprocessing API (`/v2/task/reprocesses`);
 there is no stable `openstack rating reprocess` CLI subcommand, so call
 the API directly. Timestamps are UTC.
+
+A reprocess deletes the stored ratings first, and a period earlier than the
+script's start date is then rated at $0. Before scheduling one, check that
+the start date is before the range, and re-run `setup_pyscript.sh` if not:
+
+```
+openstack rating pyscript list --no-data -c Name -c "Script Start Date"
+```
 
 1. Get a token and the rating endpoint:
    ```bash

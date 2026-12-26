@@ -1,0 +1,7 @@
+---
+# Shared by the initramfs module list, its cleanup and modules-load.d.
+grub_vfio_modules:
+  - vfio
+  - vfio_iommu_type1
+  - vfio_pci
+  - vfio_virqfd

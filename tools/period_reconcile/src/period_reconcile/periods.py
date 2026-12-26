@@ -1,9 +1,6 @@
 """Period math: closed-period identification and missed-period enumeration.
 
-Monthly is the only cadence implemented today, but the model is deliberately
-factored so other cadences (weekly, daily) can be added without touching the
-reconcile loop: a ``Period`` is just a labelled half-open interval, and the
-cadence supplies "the period containing instant T" plus "the period after P".
+Monthly is the only cadence.
 
 Periods are anchored on calendar boundaries in a configured timezone (the
 cluster runs Asia/Taipei) and a period is "closed" once wall-clock time has
@@ -32,10 +29,6 @@ class Period:
     start: datetime
     end: datetime
 
-    def is_closed_at(self, now: datetime) -> bool:
-        """True once ``now`` has reached or passed this period's exclusive end."""
-        return now >= self.end
-
 
 # Label format must stay in sync with the YYYY-MM months consumed by
 # tools/usage_reports/src/usage_reports/periods.py.
@@ -58,10 +51,8 @@ def monthly_period_containing(instant: datetime, timezone: str) -> Period:
 
 
 def previous_monthly_period(period: Period, timezone: str) -> Period:
-    """Return the calendar month immediately before ``period``."""
     tz = ZoneInfo(timezone)
-    # period.start is the first instant of its month; step back one day to
-    # land in the prior month, then take that month's bounds.
+    # period.start is the first instant of its month, so one day back is the prior month.
     prior_local = (period.start.astimezone(tz) - timedelta(days=1))
     return _monthly_period(prior_local.year, prior_local.month, tz)
 
@@ -71,7 +62,6 @@ def enumerate_missed_periods(
     last_success_label: str | None,
     now: datetime,
     timezone: str,
-    max_backfill: int | None,
 ) -> tuple[Period, ...]:
     """Closed periods that still need a successful run, oldest first.
 
@@ -79,19 +69,10 @@ def enumerate_missed_periods(
     ``last_success_label``. When there is no watermark yet, only the single
     most-recent closed period is returned -- never the entire history -- so a
     fresh deploy does not attempt to back-fill years of reports it has no data
-    for. ``max_backfill`` caps the number of periods returned (oldest first)
-    so a long outage produces a bounded, predictable run; ``None`` returns
-    every missed period (for reporting the whole backlog).
+    for.
     """
-    if max_backfill is not None and max_backfill < 1:
-        raise ValueError("max_backfill must be >= 1")
-
     current = monthly_period_containing(now, timezone)
     newest_closed = previous_monthly_period(current, timezone)
-    if not newest_closed.is_closed_at(now):
-        # Defensive: previous month is always closed, but keep the invariant
-        # explicit so a future cadence cannot leak an open period.
-        return ()
 
     if last_success_label is None:
         return (newest_closed,)
@@ -103,12 +84,10 @@ def enumerate_missed_periods(
         # up-to-date rather than enumerating a negative range.
         return ()
 
-    # Walk backwards from the newest closed period until we reach the
-    # watermark, collecting each period that is newer than it.
     collected: list[Period] = []
     cursor = newest_closed
     while cursor.label > last_success_label:
         collected.append(cursor)
         cursor = previous_monthly_period(cursor, timezone)
     collected.reverse()  # oldest first
-    return tuple(collected[:max_backfill])
+    return tuple(collected)

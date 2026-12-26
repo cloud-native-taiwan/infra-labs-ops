@@ -1,7 +1,4 @@
-# promtool unit tests for kolla/config/prometheus/deploy-host-alerts.rules.
-#
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # promtool's clock starts at the epoch, so a timestamp gauge of 0 means
 # "at test start" and '0+60x...' at a 1m interval means "just succeeded".
 # 1m sample spacing keeps every series inside the 5m lookback between samples.

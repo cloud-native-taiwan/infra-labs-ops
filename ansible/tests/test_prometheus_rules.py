@@ -1,11 +1,8 @@
 """Tests for the Prometheus alert rule files under kolla/config/prometheus/.
 
-Mirrors the pytest-over-YAML idiom of test_kolla_structure.py / test_health_gate.py:
-parse the rule and test YAML on disk and assert the contract without touching a
-live host. When `promtool` is available it additionally runs the upstream rule
-linter and the unit-test cases; when it is not, those two checks skip (the rule
-files are not used anywhere else in the repo, so promtool is an optional dev/CI
-dependency, called out in the plan's U1 verification).
+Parses the rule and test YAML on disk without touching a live host. The promtool
+lint and unit-test cases run when `promtool` is on PATH and skip otherwise
+(promtool is an optional dev/CI dependency).
 
 Only the locally-authored rule files are governed by the R7/R11 contract below
 (warn-first severities, a promtool case per alert). The upstream-derived
@@ -47,7 +44,7 @@ RULE_FILES = tuple(RULES_DIR / name for name in GOVERNED_RULES)
 # Upstream-derived rule files with partial promtool coverage: promtool must
 # accept the file and its test file must pass. Each maps to the alerts fixed
 # locally; the explicit set (deliberately repeating the test files' alertnames)
-# stops a deleted case from passing silently when promtool is absent.
+# stops a deleted case from passing silently.
 PINNED_RULES = {
     "node-exporter-alerts.rules": frozenset({
         "HostMemoryUnderMemoryPressure", "HostUnusualDiskReadLatency",
@@ -122,12 +119,9 @@ def _duration_seconds(duration: str) -> float:
 
 
 def _rule_alertnames(rules: dict) -> set[str]:
-    names: set[str] = set()
-    for group in rules["groups"]:
-        for rule in group["rules"]:
-            if "alert" in rule:
-                names.add(rule["alert"])
-    return names
+    return {
+        rule["alert"] for group in rules["groups"] for rule in group["rules"] if "alert" in rule
+    }
 
 
 def _tested_alertnames(test_doc: dict) -> set[str]:
@@ -163,15 +157,11 @@ class RuleStructureTests(unittest.TestCase):
                     self.assertIn("name", group, "group missing a name")
                     self.assertTrue(group.get("rules"), f"group {group.get('name')} has no rules")
                     for rule in group["rules"]:
-                        # recording rules carry `record` instead of `alert`/severity.
-                        if "record" in rule and "alert" not in rule:
-                            self.assertTrue(rule.get("expr"), f"recording rule {rule['record']} missing expr")
-                            continue
                         alert = rule.get("alert")
                         self.assertTrue(alert, f"rule in {group['name']} missing alert name")
                         expr = rule.get("expr", "")
                         self.assertTrue(expr, f"{alert} missing expr")
-                        # R8: every alert is debounced. A for: clause is the usual
+                        # Every alert is debounced. A for: clause is the usual
                         # form; a `time() - <ts> > N` expr carries an N-second
                         # debounce in the threshold itself, so for those a for:
                         # would only double-count.
@@ -179,7 +169,6 @@ class RuleStructureTests(unittest.TestCase):
                             "for" in rule or "time() -" in expr,
                             f"{alert} has no for: debounce and no time()-based threshold",
                         )
-                        # R6/R7: severity label present and routable.
                         severity = rule.get("labels", {}).get("severity")
                         self.assertIn(
                             severity, ALLOWED_SEVERITIES,
@@ -251,7 +240,7 @@ class DeadRuleLintTests(unittest.TestCase):
         """rate()/increase()/... need >= 2 samples in the window, so a window
         under two scrape intervals (e.g. [1m] at Kolla's 60s) never returns a
         value. 4x is the comfortable choice; 2x is the hard floor."""
-        interval = (load_yaml(GLOBALS_FILE) or {}).get("prometheus_scrape_interval", DEFAULT_SCRAPE_INTERVAL)
+        interval = load_yaml(GLOBALS_FILE).get("prometheus_scrape_interval", DEFAULT_SCRAPE_INTERVAL)
         floor = 2 * _duration_seconds(interval)
         self.assertGreater(floor, 0, f"cannot parse prometheus_scrape_interval {interval!r}")
         for rules_file in ALL_RULE_FILES:
@@ -313,7 +302,3 @@ class PromtoolTests(unittest.TestCase):
                     cwd=TEST_DIR, capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()

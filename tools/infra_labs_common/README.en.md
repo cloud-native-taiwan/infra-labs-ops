@@ -14,6 +14,7 @@ env-var readers, atomic writes) that repeatedly had to be synced by hand.
 | `env_config` | `INFRA_LABS_`-prefixed environment variable readers (empty string counts as absent) |
 | `periods` | `month_bounds`: half-open `[start, end)` interval for a calendar month in a timezone |
 | `persistence` | `atomic_write_json` / `atomic_write_text`: tmp file + fsync + rename + directory fsync |
+| `lock` | `exclusive_lock`: non-blocking advisory `flock`; raises `LockHeld` at once when the lock is taken |
 | `openstack` | `device_owner` constants for system-managed ports the deletion paths must skip |
 
 Each tool keeps its own `LOG_FORMAT`, `configure_logging`, `AppConfig`, and

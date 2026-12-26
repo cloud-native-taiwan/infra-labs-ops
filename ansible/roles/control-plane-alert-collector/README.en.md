@@ -7,7 +7,7 @@ poorly as Prometheus textfile gauges for node_exporter's `--collector.textfile`:
 - **RabbitMQ partition / membership.** Each node's `cluster_status` lists only
   the peers it can reach, so one node's view can look healthy while the cluster
   is split. Every controller runs the collector and emits its OWN view of
-  `running_nodes` / `partitions`; PromQL aggregates across nodes (U4). On
+  `running_nodes` / `partitions`; PromQL aggregates across nodes. On
   RabbitMQ 4.3 (kolla 2026.2) `partitions` is always empty and
   `cluster_partition_handling` has no effect, so `RabbitMQMembershipShrunk`
   (running nodes below expected) is the alert that catches a split
@@ -31,8 +31,8 @@ when either side changes, sync via the mapping table in
 
 **Fail-safe:** any CLI error or unexpected output emits only `*_check_failed 1`
 and never a healthy value; the whole file is written atomically (temp+rename).
-If the collector dies the file stops refreshing, caught by U4's
-collector-staleness alert.
+If the collector dies the file stops refreshing, caught by the
+`ControlPlaneCollectorStale` alert.
 
 Deploy: `ansible-playbook playbooks/setup-control-plane-alert-collector.yml`
 (first enable the textfile collector in `kolla/globals.yml` and reconfigure

@@ -1,6 +1,3 @@
-# Deploy account_automation to the deploy host (not the OpenStack/Ceph fleet).
-# The deploy host controls the cluster and runs operational tools.
-#
 # Container spec is defined in tools/account_automation/docker-compose.yml
 # (single source of truth). This playbook syncs source code and secrets to
 # the remote host, then drives docker compose.
@@ -36,8 +33,9 @@
     # secrets/ and .env exist only on the remote (copied below from
     # local_secrets_dir); excluding them keeps --delete from removing them on
     # every run. Never add --delete-excluded.
-    - name: Sync tool source to deploy host
-      ansible.builtin.shell: >-
+    # Not the synchronize module: it adds its own rsync flags.
+    - name: Sync tool source to deploy host  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
         rsync -azi --delete
         --rsync-path="sudo rsync"
         --exclude=.venv

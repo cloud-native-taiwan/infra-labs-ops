@@ -28,7 +28,7 @@ ansible-playbook playbooks/verify-tuning.yml
 
 ### vm.zone_reclaim_mode = 0
 
-**問題：** AMD CPU 為多 NUMA 節點架構。預設行為下，當本地 NUMA 節點記憶體不足時，kernel 會優先回收本地的 page cache，而非從遠端 NUMA 節點分配記憶體。
+**問題：** AMD CPU 為多 NUMA 節點架構。當 `vm.zone_reclaim_mode` 為非 0 且本地 NUMA 節點記憶體不足時，kernel 會先回收本地的 page cache，才從遠端 NUMA 節點分配記憶體。Kernel 預設值已是 0，此處刻意明確固定。
 
 **影響：** Ceph OSD 的 BlueStore cache 和 QEMU 的 disk cache 會被反覆清除再重新從 NVMe 讀取，導致隨機的延遲尖峰（tail latency），原本應 <1ms 的操作可能飆升至 10-50ms。
 
@@ -60,7 +60,7 @@ ansible-playbook playbooks/verify-tuning.yml
 
 **問題：** OVN 使用 conntrack 實作 security group 規則與 NAT。每個 VM 的網路連線都會建立一筆 conntrack entry。
 
-**預設值：** 通常為 65536。
+**預設值：** 記憶體超過 4 GiB 的主機為 262144。
 
 **風險：** 多個 VM 的 web server 可能產生數千筆 entry。當 conntrack table 滿載時，新連線會**被靜默丟棄**，VM 端只會看到 timeout，無任何錯誤訊息。這是 OpenStack 網路中最難除錯的問題之一。
 
@@ -128,10 +128,6 @@ ansible-playbook playbooks/verify-tuning.yml
 
 **錯誤處理：** 若 driver 不支援 ring buffer 變更，task 會顯示警告而非靜默失敗。
 
-## Ceph OSD 記憶體設定
-
-Ceph OSD memory 管理已移至 [`ceph-config`](../ceph-config/README.md) role。
-
 ## 檔案結構
 
 ```
@@ -141,6 +137,7 @@ ansible/roles/tuning/
     nvme.yml            # NVMe I/O scheduler + readahead
     thp.yml             # Transparent Hugepages
     ring_buffers.yml    # NIC ring buffer 最大化
+    ring_buffers_interface.yml  # 由 ring_buffers.yml 對每個 bond slave 引入
   files/
     99-nvme-ceph.rules  # NVMe udev rule（重開機持久化）
     99-thp.conf         # THP tmpfiles.d（重開機持久化）

@@ -134,10 +134,11 @@ Run local static validation before touching hosts:
 This runs:
 
 - `yamllint`
-- `ansible-lint`
-- playbook syntax checks
+- `ansible-lint` on every playbook in `ansible/playbooks/` (includes the playbook syntax checks)
 - inventory target validation
 - template rendering checks
+- every pytest test in `ansible/tests/`, including the Prometheus alert rule tests (`promtool` must be on `PATH`, otherwise the script fails immediately)
+- pytest and `ruff check` for each tool in `tools/`
 
 ## Dry Run Against Real Hosts
 

@@ -10,5 +10,3 @@ cephadm_key_url: "https://download.ceph.com/keys/release.asc"
 # SHA-1 binding signatures that Debian 13's sqv rejects since 2026-02-01.
 cephadm_key_checksum: "sha256:46207b03a3645e7d6f83790dc6c0fddb6bd08fd5a21843845cb1f294d96d8c3e"
 cephadm_keyring_path: /usr/share/keyrings/ceph-release.asc
-cephadm_packages:
-  - "cephadm={{ cephadm_version }}*"

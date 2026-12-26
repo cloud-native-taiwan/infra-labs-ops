@@ -21,10 +21,6 @@ IMPLICIT_TARGETS = {"localhost"}
 TEMPLATED_GROUP_REF = re.compile(r"""groups\[\s*['"]([^'"]+)['"]\s*\]""")
 
 
-def discover_playbooks() -> list[Path]:
-    return sorted(PLAYBOOKS_DIR.glob("*.yml"))
-
-
 def parse_inventory_groups() -> set[str]:
     """Return every valid ``hosts:`` target: group names, host names, and 'all'.
 
@@ -49,7 +45,7 @@ def find_hosts_targets(playbooks: list[Path]) -> dict[str, list[str]]:
 
 
 def main() -> int:
-    playbooks = discover_playbooks()
+    playbooks = sorted(PLAYBOOKS_DIR.glob("*.yml"))
     valid_targets = parse_inventory_groups()
     missing = []
 

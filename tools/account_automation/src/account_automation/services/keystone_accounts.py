@@ -45,7 +45,7 @@ def find_group(conn: Any, name: str, domain_id: str) -> Any | None:
 
 
 def is_managed(project: Any) -> bool:
-    return MANAGED_PROJECT_TAG in (getattr(project, "tags", None) or ())
+    return MANAGED_PROJECT_TAG in (project.tags or ())
 
 
 def _lookup_account(conn: Any, name: str, domain_id: str) -> tuple[Any, Any, Any]:
@@ -89,8 +89,7 @@ def account_to_delete(conn: Any, name: str, domain_id: str) -> tuple[Any, Any, A
 def _require_owned(name: str, *, project: Any | None, user: Any | None, group: Any | None) -> None:
     """Raise ``UnmanagedAccountError`` unless the tool may touch these objects.
 
-    Passing ``None`` for an object means it is absent (or not touched by the
-    caller). An account where nothing exists yet is fine to create.
+    ``None`` means the object is absent; when all three are, creating is fine.
     """
     if project is None:
         strays = [kind for kind, obj in (("user", user), ("group", group)) if obj is not None]

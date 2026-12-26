@@ -2,6 +2,7 @@ import io
 import logging
 from collections.abc import Callable, Iterator
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -18,17 +19,14 @@ def make_row() -> Callable[..., SheetRow]:
     def factory(**overrides: Any) -> SheetRow:
         defaults: dict[str, Any] = {
             "row_number": 2,
-            "timestamp": "2026-03-25T10:00:00Z",
             "name": "Test User",
             "username": "test_user",
             "email": "test@example.com",
-            "purpose": "Testing",
             "duration_raw": "一個月",
             "quota": ResourceQuota(vcpus=2, ram_gb=8, storage_gb=100),
             "status": Status.APPROVED,
             "expiry_date": date(2026, 4, 25),
             "expiry_email_sent_at": None,
-            "delete_preview_sent_at": None,
         }
         defaults.update(overrides)
         return SheetRow(**defaults)
@@ -42,18 +40,10 @@ def make_config() -> Callable[..., AppConfig]:
         defaults: dict[str, Any] = {
             "google_service_account_json": '{"type":"service_account"}',
             "spreadsheet_id": "spreadsheet-id",
-            "worksheet_name": "Sheet1",
             "openstack_cloud": "default",
             "openstack_domain_id": "domain-id",
-            "openstack_member_role": "member",
-            "openstack_lb_role": "load-balancer_member",
             "resend_api_key": "re_test_key",
             "resend_from_email": "infra@example.com",
-            "admin_email": "",
-            "expiry_warning_days": 14,
-            "grace_period_days": 7,
-            "dry_run": False,
-            "log_level": "INFO",
         }
         defaults.update(overrides)
         return AppConfig(**defaults)
@@ -98,16 +88,36 @@ def mock_conn() -> MagicMock:
     conn.block_storage.snapshots.return_value = []
     conn.block_storage.volumes.return_value = []
     conn.image.images.return_value = []
-    # Swift: default to object-store not available (no endpoint)
-    conn.object_store.get_endpoint.side_effect = Exception("service not found")
-    conn.session = MagicMock()
     return conn
 
 
 @pytest.fixture
-def service(make_config: Callable[..., AppConfig], mock_conn: MagicMock) -> OpenStackServiceImpl:
-    config = make_config()
-    with patch("account_automation.services.openstack_service.openstack") as mock_os:
-        mock_os.connect.return_value = mock_conn
-        svc = OpenStackServiceImpl(config)
-    return svc
+def keystone_roles(mock_conn: MagicMock) -> set[str]:
+    """Role ids assigned on the project; assignments made through mock_conn show up here."""
+    assigned: set[str] = set()
+    identity = mock_conn.identity
+    identity.find_role.side_effect = lambda name, **_: SimpleNamespace(id=name, name=name)
+    identity.validate_user_has_project_role.side_effect = (
+        lambda _project, _user, role: role.id in assigned
+    )
+    identity.assign_project_role_to_user.side_effect = (
+        lambda _project, _user, role: assigned.add(role.id)
+    )
+    return assigned
+
+
+@pytest.fixture
+def make_service(
+    make_config: Callable[..., AppConfig], mock_conn: MagicMock
+) -> Callable[..., OpenStackServiceImpl]:
+    def factory(**overrides: Any) -> OpenStackServiceImpl:
+        with patch("account_automation.services.openstack_service.openstack") as mock_os:
+            mock_os.connect.return_value = mock_conn
+            return OpenStackServiceImpl(make_config(**overrides))
+
+    return factory
+
+
+@pytest.fixture
+def service(make_service: Callable[..., OpenStackServiceImpl]) -> OpenStackServiceImpl:
+    return make_service()

@@ -1,14 +1,10 @@
 # promtool unit tests for kolla/config/prometheus/control-plane-alerts.rules.
 #
-# Run by ansible/tests/test_prometheus_rules.py (which shells out to
-# `promtool test rules` from this directory, so rule_files is relative to here).
+# Run by ansible/tests/test_prometheus_rules.py.
 # These tests validate rule LOGIC -- that each alert fires on its failure
 # condition and stays silent otherwise. They do NOT prove the underlying metric
 # is actually produced by the live exporters; confirm metric names against live
 # Prometheus per the rule file's header (R1/R2/R3 metric-drift guard).
-#
-# Landmine (RabbitMQ partition / OVN chassis) test cases are added by U4
-# alongside their rules.
 rule_files:
   - ../../../kolla/config/prometheus/control-plane-alerts.rules
 
@@ -150,7 +146,7 @@ tests:
               summary: "Kolla container restart-looping (opensearch on openstack01:8080)"
               description: "Container restarted > 5 times in the last hour."
 
-  # R2 -- Kolla container stopped (last_seen frozen) fires after the gap exceeds 10m.
+  # R2 -- Kolla container stopped (last_seen frozen) fires after the gap exceeds 120s.
   - interval: 1m
     input_series:
       - series: 'container_last_seen{name="opensearch",image="registry.cloudnative.tw/kolla/opensearch:2026.1",instance="openstack01:8080"}'
