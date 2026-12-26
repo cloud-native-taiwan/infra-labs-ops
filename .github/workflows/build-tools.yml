@@ -22,19 +22,14 @@ name: build-tools
 on:
   push:
     branches: [main]
-    paths:
+    paths: &tool_paths
       - tools/account_automation/**
       - tools/usage_reports/**
       - tools/period_reconcile/**   # vendored into usage_reports
       - tools/infra_labs_common/**  # vendored into both images
       - .github/workflows/build-tools.yml
   pull_request:
-    paths:
-      - tools/account_automation/**
-      - tools/usage_reports/**
-      - tools/period_reconcile/**
-      - tools/infra_labs_common/**
-      - .github/workflows/build-tools.yml
+    paths: *tool_paths
   workflow_dispatch:
 
 permissions:
