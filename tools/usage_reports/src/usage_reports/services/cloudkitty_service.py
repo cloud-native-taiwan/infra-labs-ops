@@ -204,13 +204,6 @@ class CloudKittyServiceImpl:
                 "CloudKitty rejected the request as Unauthorized; the service "
                 "account is missing the rating:rating:get_all role."
             ) from exc
-        # Keystoneauth's default raise_exc=True converts 4xx/5xx into
-        # exceptions before returning, but tests mock session.get
-        # directly. Keep the status-code branch as a defensive guard.
-        if response.status_code == 401:
-            raise PermissionError(
-                "CloudKitty returned 401: credentials missing rating:rating:get_all role"
-            )
         response.raise_for_status()
         body: dict[str, Any] = response.json()
         return body
@@ -252,18 +245,8 @@ def _group_into_projects(
 ) -> tuple[ProjectUsage, ...]:
     """Merge per-resource and project-aggregate summary rows into ProjectUsage."""
     buckets: dict[str, list[ResourceCost]] = {}
-    _accumulate(
-        buckets,
-        per_resource_rows,
-        keep=lambda k: k in PER_RESOURCE_KINDS,
-        resource_id_key=RESOURCE_ID_KEY,
-    )
-    _accumulate(
-        buckets,
-        aggregate_rows,
-        keep=lambda k: k not in PER_RESOURCE_KINDS,
-        resource_id_key=None,
-    )
+    _accumulate(buckets, per_resource_rows, keep=lambda k: k in PER_RESOURCE_KINDS)
+    _accumulate(buckets, aggregate_rows, keep=lambda k: k not in PER_RESOURCE_KINDS)
     return tuple(
         ProjectUsage(project_id=pid, project_name="", resources=tuple(buckets[pid]))
         for pid in sorted(buckets)
@@ -275,12 +258,10 @@ def _accumulate(
     rows: Iterable[dict[str, Any]],
     *,
     keep: Callable[[ResourceKind], bool],
-    resource_id_key: str | None,
 ) -> None:
     """Bucket `rows` by tenant into `buckets`, keeping only kinds `keep` admits.
 
-    `resource_id_key` names the column holding the per-resource id (`uuid`) for
-    itemised rows, or None for aggregate rows that have no per-resource id.
+    Aggregate rows have no `uuid` column, so their resource_id is "".
     """
     for row in rows:
         kind = _coerce_kind(str(row.get("type") or ""))
@@ -289,7 +270,7 @@ def _accumulate(
         project_id = str(row.get(TENANT_ID_KEY) or "")
         if not project_id:
             continue
-        resource_id = str(row.get(resource_id_key) or "") if resource_id_key else ""
+        resource_id = str(row.get(RESOURCE_ID_KEY) or "")
         buckets.setdefault(project_id, []).append(
             _row_to_cost(row, kind, resource_id=resource_id)
         )

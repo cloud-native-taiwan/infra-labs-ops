@@ -12,7 +12,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from resend.exceptions import ValidationError
 
 from usage_reports.config import AppConfig
-from usage_reports.models import ProjectMember, ReportData
+from usage_reports.models import ProjectMember, ProjectUsage, ReportPeriod
 from usage_reports.retry import STANDARD_RETRY
 
 
@@ -28,7 +28,12 @@ class RecipientRejectedError(ValueError):
 
 class EmailService(Protocol):
     def send_cost_report(
-        self, report: ReportData, recipient: ProjectMember, *, idempotency_key: str
+        self,
+        period: ReportPeriod,
+        project: ProjectUsage,
+        recipient: ProjectMember,
+        *,
+        idempotency_key: str,
     ) -> None: ...
 
 
@@ -43,18 +48,23 @@ class ResendEmailService:
 
     @STANDARD_RETRY
     def send_cost_report(
-        self, report: ReportData, recipient: ProjectMember, *, idempotency_key: str
+        self,
+        period: ReportPeriod,
+        project: ProjectUsage,
+        recipient: ProjectMember,
+        *,
+        idempotency_key: str,
     ) -> None:
         subject = (
-            f"[CNTUG Infra Labs] {report.period.label} 使用量與成本報表 / Usage Cost Report"
+            f"[CNTUG Infra Labs] {period.label} 使用量與成本報表 / Usage Cost Report"
         )
-        html_body = self._render(report, recipient)
+        html_body = self._render(period, project, recipient)
 
         if self._config.dry_run:
             LOGGER.info(
                 "Dry run; not sending email project=%s month=%s recipient=%s",
-                report.project.project_name or report.project.project_id,
-                report.period.label,
+                project.project_name or project.project_id,
+                period.label,
                 recipient.email,
             )
             return
@@ -72,8 +82,8 @@ class ResendEmailService:
 
         LOGGER.info(
             "Sending cost report project=%s month=%s recipient=%s",
-            report.project.project_name or report.project.project_id,
-            report.period.label,
+            project.project_name or project.project_id,
+            period.label,
             recipient.email,
         )
         try:
@@ -88,11 +98,13 @@ class ResendEmailService:
                 raise RecipientRejectedError(exc.message) from exc
             raise
 
-    def _render(self, report: ReportData, recipient: ProjectMember) -> str:
+    def _render(
+        self, period: ReportPeriod, project: ProjectUsage, recipient: ProjectMember
+    ) -> str:
         template = self._env.get_template("report.html")
         return template.render(
-            project=report.project,
-            period=report.period,
+            project=project,
+            period=period,
             recipient_name=recipient.user_name or recipient.email,
         )
 

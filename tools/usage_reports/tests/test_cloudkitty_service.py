@@ -5,8 +5,10 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from keystoneauth1 import exceptions as ksa_exceptions
 
 from usage_reports.models import ResourceKind
+from usage_reports.periods import build_period
 from usage_reports.services.cloudkitty_service import (
     AGGREGATE_GROUPBY,
     PER_RESOURCE_GROUPBY,
@@ -26,10 +28,9 @@ PER_RESOURCE_COLUMNS = [*PER_RESOURCE_GROUPBY, "qty", "rate"]
 AGGREGATE_COLUMNS = [*AGGREGATE_GROUPBY, "qty", "rate"]
 
 
-def _mock_response(status_code: int = 200, body: dict[str, Any] | None = None) -> MagicMock:
+def _mock_response(body: dict[str, Any]) -> MagicMock:
     resp = MagicMock()
-    resp.status_code = status_code
-    resp.json.return_value = body or {}
+    resp.json.return_value = body
     return resp
 
 
@@ -42,7 +43,6 @@ def _build_service(
     per_resource_pages: list[dict[str, Any]] | None = None,
     aggregate_pages: list[dict[str, Any]] | None = None,
     scope_body: dict[str, Any] | None = None,
-    status_code: int = 200,
 ) -> tuple[CloudKittyServiceImpl, MagicMock]:
     conn = MagicMock()
     session = MagicMock()
@@ -55,16 +55,13 @@ def _build_service(
         if url.endswith("/v2/summary"):
             groupby = (params or {}).get("groupby", [])
             body = next(per_iter) if RESOURCE_ID_KEY in groupby else next(agg_iter)
-            return _mock_response(status_code=status_code, body=body)
+            return _mock_response(body)
         if url.endswith("/v2/scope"):
             # Page like CloudKitty's @paginated handler (default limit 100).
             p = params or {}
             offset, limit = p.get("offset", 0), p.get("limit", 100)
             results = (scope_body or {}).get("results", [])
-            return _mock_response(
-                status_code=status_code,
-                body={"results": results[offset : offset + limit]},
-            )
+            return _mock_response({"results": results[offset : offset + limit]})
         raise AssertionError(f"unexpected URL {url}")
 
     session.get.side_effect = get
@@ -81,6 +78,16 @@ def test_format_utc_strips_timezone_aware() -> None:
     assert _format_utc(datetime(2026, 5, 1, 0, 0, tzinfo=timezone.utc)) == (
         "2026-05-01T00:00:00+00:00"
     )
+
+
+def test_get_summary_sends_period_bounds_in_utc(make_config) -> None:
+    service, session = _build_service(make_config)
+    service.get_summary(build_period(2026, 5, "Asia/Taipei"))
+    summary_calls = _summary_calls(session)
+    assert len(summary_calls) == 2
+    for call in summary_calls:
+        assert call.kwargs["params"]["begin"] == "2026-04-30T16:00:00+00:00"
+        assert call.kwargs["params"]["end"] == "2026-05-31T16:00:00+00:00"
 
 
 def test_get_summary_merges_per_resource_instance_and_aggregate_storage(make_config) -> None:
@@ -199,9 +206,11 @@ def test_get_summary_aggregate_pagination_loops(make_config) -> None:
 
 
 def test_get_summary_raises_on_401(make_config) -> None:
-    service, _ = _build_service(make_config, status_code=401)
+    service, session = _build_service(make_config)
+    session.get.side_effect = ksa_exceptions.Unauthorized()
     with pytest.raises(PermissionError, match="rating:rating:get_all"):
         service.get_summary(_period())
+    session.get.assert_called_once()  # permanent, so not retried
 
 
 def test_get_summary_filters_by_tenant_id(make_config) -> None:
@@ -299,9 +308,7 @@ def test_get_scope_last_processed_bounded_when_offset_ignored(make_config) -> No
     full_page = {
         "results": [{"scope_id": "p", "last_processed_timestamp": None}] * SCOPE_PAGE_SIZE
     }
-    session.get.side_effect = lambda url, params=None, timeout=None: _mock_response(
-        status_code=200, body=full_page
-    )
+    session.get.side_effect = lambda url, params=None, timeout=None: _mock_response(full_page)
     with pytest.raises(ValueError, match="ignoring offset"):
         service.get_scope_last_processed()
 

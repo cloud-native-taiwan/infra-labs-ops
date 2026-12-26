@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from infra_labs_common.persistence import atomic_write_json
@@ -13,10 +15,8 @@ from infra_labs_common.persistence import atomic_write_json
 from usage_reports.config import AppConfig
 from usage_reports.models import (
     ProjectUsage,
-    ReportData,
     ReportPeriod,
     ResourceCost,
-    ResourceIndex,
     ResourceKind,
 )
 from usage_reports.services.cloudkitty_service import (
@@ -202,7 +202,7 @@ def _log_month_summary(period: ReportPeriod, projects: tuple[ProjectUsage, ...])
     return total == 0 or (bool(unpriced) and not any(r.cost > 0 for r in instances))
 
 
-def _build_resource_index(openstack: OpenStackService) -> ResourceIndex | None:
+def _build_resource_index(openstack: OpenStackService) -> Mapping[str, Any] | None:
     """Build the once-per-run server index, or None if the bulk listing
     fails -- enrichment then falls back to per-resource lookups."""
     try:
@@ -289,7 +289,7 @@ def _process_project(
     email: EmailService,
     only_email: str | None = None,
     persist_manifest: bool = True,
-    resource_index: ResourceIndex | None = None,
+    resource_index: Mapping[str, Any] | None = None,
 ) -> bool:
     """Send the report for one project. Returns True if delivery failed for at
     least one recipient, or if a recipient could not be resolved at all (the
@@ -336,12 +336,11 @@ def _process_project(
         )
         return bool(unresolved)
 
-    report = ReportData(period=period, project=enriched_project)
     delivered = 0
     failed = 0
     eligible = 0
     for member in members:
-        key = _manifest_key(period, project.project_id, member.email)
+        key = f"{period.label}/{project.project_id}/{member.email}"
         if not force and key in manifest:
             LOGGER.info(
                 "Already delivered key=%s on %s; skipping (use --force to resend)",
@@ -352,7 +351,10 @@ def _process_project(
         eligible += 1
         try:
             email.send_cost_report(
-                report, member, idempotency_key=_idempotency_key(key, force)
+                period,
+                enriched_project,
+                member,
+                idempotency_key=_idempotency_key(key, force),
             )
         except RecipientRejectedError as exc:
             # Permanent: Resend rejects this address on every run, so failing
@@ -382,7 +384,9 @@ def _process_project(
             # Persist after every successful send so a mid-run crash
             # does not cause the next run to re-deliver this email.
             try:
-                _save_manifest(config.delivery_manifest_path, manifest)
+                atomic_write_json(
+                    config.delivery_manifest_path, manifest, tmp_prefix=".manifest-"
+                )
             except Exception as exc:
                 # The email WAS sent but this persist failed. Do not abort the
                 # remaining members (the generic project handler would hide this);
@@ -424,7 +428,7 @@ def _enrich_project(
     project: ProjectUsage,
     project_name: str,
     openstack: OpenStackService,
-    resource_index: ResourceIndex | None = None,
+    resource_index: Mapping[str, Any] | None = None,
 ) -> ProjectUsage:
     enriched_resources: list[ResourceCost] = []
     for resource in project.resources:
@@ -442,10 +446,6 @@ def _enrich_project(
         project_name=project_name,
         resources=tuple(enriched_resources),
     )
-
-
-def _manifest_key(period: ReportPeriod, project_id: str, email_addr: str) -> str:
-    return f"{period.label}/{project_id}/{email_addr}"
 
 
 def _load_manifest(path: str) -> dict[str, str]:
@@ -467,14 +467,3 @@ def _load_manifest(path: str) -> dict[str, str]:
             f"Delivery manifest at {path} is not a JSON object; refusing to continue."
         )
     return {str(k): str(v) for k, v in raw.items()}
-
-
-def _save_manifest(path: str, manifest: dict[str, str]) -> None:
-    """Write the manifest atomically (tmp file + rename + fsync) so a crash
-    mid write cannot leave a half-written JSON behind.
-
-    Raises on write failure: silently swallowing here would let the
-    caller believe the send is durably recorded when it isn't, causing
-    a duplicate email on the next run.
-    """
-    atomic_write_json(path, manifest, tmp_prefix=".manifest-")

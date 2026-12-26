@@ -8,7 +8,7 @@ import pytest
 from openstack import exceptions as os_exceptions
 from tenacity import wait_none
 
-from usage_reports.models import ResourceCost, ResourceIndex, ResourceKind
+from usage_reports.models import ResourceCost, ResourceKind
 from usage_reports.services.openstack_service import (
     OpenStackServiceImpl,
     _format_instance_specs,
@@ -101,12 +101,12 @@ def test_list_project_members_404_skips_permanently(make_config) -> None:
     def by_uid(uid: str) -> Any:
         if uid == "u-2":
             raise os_exceptions.ResourceNotFound("gone")
-        return SimpleNamespace(id=uid, name="alice", email="alice@x.com")
+        return SimpleNamespace(id=uid, name="alice", email=f"{uid}@x.com")
 
     conn.identity.get_user.side_effect = by_uid
 
     membership = service.list_project_members("proj-1")
-    assert [m.user_id for m in membership.members] == ["u-1"]
+    assert [m.email for m in membership.members] == ["u-1@x.com"]
     assert membership.unresolved_user_ids == ()
 
 
@@ -154,12 +154,12 @@ def test_list_project_members_transient_lookup_surfaced_not_dropped(make_config)
     def by_uid(uid: str) -> Any:
         if uid == "u-2":
             raise RuntimeError("keystone 503")
-        return SimpleNamespace(id=uid, name="alice", email="alice@x.com")
+        return SimpleNamespace(id=uid, name="alice", email=f"{uid}@x.com")
 
     conn.identity.get_user.side_effect = by_uid
 
     membership = service.list_project_members("proj-1")
-    assert [m.user_id for m in membership.members] == ["u-1"]
+    assert [m.email for m in membership.members] == ["u-1@x.com"]
     assert membership.unresolved_user_ids == ("u-2",)
     # The failing lookup was retried (STANDARD_RETRY = 3 attempts) before being
     # surfaced, not dropped on the first error. u-1 resolves on its first call.
@@ -194,7 +194,7 @@ def test_build_resource_index_maps_servers(make_config) -> None:
 
     index = service.build_resource_index()
 
-    assert index.servers == {"srv-1": server}
+    assert index == {"srv-1": server}
     conn.compute.servers.assert_called_once_with(all_projects=True, details=True)
     # Storage is a CloudKitty aggregate (no per-volume id), so volumes are not
     # listed -- only compute is indexed.
@@ -203,13 +203,11 @@ def test_build_resource_index_maps_servers(make_config) -> None:
 
 def test_enrich_resource_index_hit_skips_get(make_config) -> None:
     service, conn = _make_service(make_config)
-    index = ResourceIndex(
-        servers={
-            "uuid-1": SimpleNamespace(
-                name="indexed-vm", status="ACTIVE", flavor=SimpleNamespace(vcpus=4, ram=8192)
-            )
-        },
-    )
+    index = {
+        "uuid-1": SimpleNamespace(
+            name="indexed-vm", status="ACTIVE", flavor={"vcpus": 4, "ram": 8192}
+        )
+    }
     server_cost = ResourceCost(
         kind=ResourceKind.INSTANCE, resource_id="uuid-1", name="", specs="", hours=1.0, cost=0.5
     )
@@ -230,7 +228,7 @@ def test_enrich_resource_storage_aggregate_returns_unchanged(make_config) -> Non
         specs="", hours=24.0, cost=0.5,
     )
 
-    assert service.enrich_resource(cost, ResourceIndex(servers={})) is cost
+    assert service.enrich_resource(cost, {}) is cost
     conn.compute.get_server.assert_not_called()
 
 
@@ -253,7 +251,7 @@ def test_enrich_resource_index_miss_confirms_via_get(
         kind=ResourceKind.INSTANCE, resource_id="uuid-missing", name="", specs="", hours=1.0, cost=0.5
     )
 
-    enriched = service.enrich_resource(cost, ResourceIndex(servers={}))
+    enriched = service.enrich_resource(cost, {})
 
     assert enriched.status == expected_status
     conn.compute.get_server.assert_called_once_with("uuid-missing")

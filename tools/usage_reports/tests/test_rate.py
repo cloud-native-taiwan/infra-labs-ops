@@ -134,7 +134,7 @@ def test_process_prices_instance_from_cache(rate: types.ModuleType) -> None:
 
 def test_process_zero_qty_instance_prices_zero(rate: types.ModuleType) -> None:
     """A MAP-mutated qty=0 (instance not ACTIVE) prices at 0 without a lookup."""
-    rate._state()["cache"] = {"vm-1": _info(vcpus=99, ram_mb=99999)}
+    rate._resolve_missing = lambda uuid: pytest.fail(f"looked up inactive instance {uuid}")
     item = {"vol": {"qty": Decimal(0)}, "groupby": {"uuid": "vm-1"}}
 
     _process_isolated(rate, {"usage": {"instance": [item]}})
@@ -316,8 +316,10 @@ def test_transient_deleted_lookup_failure_is_not_remembered_as_a_miss(
     monkeypatch.setattr(rate.time, "sleep", lambda _s: None)
     nova = _FakeNova(deleted=[_server("vm-gone", _GPU_EMBEDDED_FLAVOR)])
     healthy_list = nova.servers.list
+    broken_calls: list[dict | None] = []
 
     def broken_list(search_opts: dict | None = None, limit: object = None) -> list:
+        broken_calls.append(search_opts)
         raise ConnectionError("nova down")
 
     nova.servers.list = broken_list
@@ -327,9 +329,11 @@ def test_transient_deleted_lookup_failure_is_not_remembered_as_a_miss(
     assert first["rating"]["price"] == Decimal(0)
     assert "vm-gone" not in rate._state()["misses"]
     # A failed lookup backs off briefly instead of retrying every frame...
+    calls_before = len(broken_calls)
     blocked = _frame("vm-gone")
     _process_isolated(rate, {"usage": {"instance": [blocked]}})
     assert blocked["rating"]["price"] == Decimal(0)
+    assert len(broken_calls) == calls_before
 
     # ...and once the back-off window has passed and Nova answers, the VM
     # is priced: the failure was never remembered as a miss.

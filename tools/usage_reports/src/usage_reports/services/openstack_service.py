@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -15,7 +16,6 @@ from usage_reports.models import (
     ProjectMember,
     ProjectMembership,
     ResourceCost,
-    ResourceIndex,
     ResourceKind,
 )
 from usage_reports.retry import STANDARD_RETRY
@@ -31,10 +31,10 @@ class OpenStackService(Protocol):
 
     def project_exists(self, project_id: str) -> bool: ...
 
-    def build_resource_index(self) -> ResourceIndex: ...
+    def build_resource_index(self) -> Mapping[str, Any]: ...
 
     def enrich_resource(
-        self, resource: ResourceCost, index: ResourceIndex | None = None
+        self, resource: ResourceCost, index: Mapping[str, Any] | None = None
     ) -> ResourceCost: ...
 
 
@@ -87,7 +87,7 @@ class OpenStackServiceImpl:
                 continue
             seen.add(user_id)
             try:
-                user = self._safe_get_user(user_id)
+                user = self._fetch_user(user_id)
             except Exception as exc:
                 # A transient Keystone error survived per-user retries. Do NOT
                 # silently drop the recipient: record the id so the run reports
@@ -102,8 +102,9 @@ class OpenStackServiceImpl:
                 unresolved.append(user_id)
                 continue
             if user is None:
-                continue  # definitive 404 -- the user is gone, skip permanently
-            email = (user.get("email") or "").strip()
+                LOGGER.info("User %s not found (404); skipping recipient", user_id)
+                continue
+            email = (user.email or "").strip()
             if not email:
                 # A member with no email is legitimate (not a failure), but it is
                 # a silent gap in coverage otherwise -- log it so the operator
@@ -114,13 +115,7 @@ class OpenStackServiceImpl:
                     user_id,
                 )
                 continue
-            members.append(
-                ProjectMember(
-                    user_id=user_id,
-                    user_name=user.get("name") or user_id,
-                    email=email,
-                )
-            )
+            members.append(ProjectMember(user_name=user.name or user_id, email=email))
         return ProjectMembership(
             members=tuple(members),
             unresolved_user_ids=tuple(unresolved),
@@ -150,10 +145,11 @@ class OpenStackServiceImpl:
         return True
 
     @STANDARD_RETRY
-    def build_resource_index(self) -> ResourceIndex:
+    def build_resource_index(self) -> Mapping[str, Any]:
         """One bulk listing of every server, keyed by id -- a single API call
         versus one GET per rated instance. Threaded through the run loop so
-        per-project enrichment is a dict lookup.
+        per-project enrichment is a dict lookup. Volumes are not indexed:
+        CloudKitty reports storage as a project-level aggregate.
         """
         servers = {
             str(server.id): server
@@ -161,10 +157,10 @@ class OpenStackServiceImpl:
         }
         # MappingProxyType so the shared index cannot be mutated in-place as it
         # is threaded through every project in the run loop.
-        return ResourceIndex(servers=MappingProxyType(servers))
+        return MappingProxyType(servers)
 
     def enrich_resource(
-        self, resource: ResourceCost, index: ResourceIndex | None = None
+        self, resource: ResourceCost, index: Mapping[str, Any] | None = None
     ) -> ResourceCost:
         # Storage rows are project-level aggregates (resource_id="") that return
         # at the guard below, so only instances use the index. Instance paths:
@@ -175,13 +171,11 @@ class OpenStackServiceImpl:
         #     before labeling: 404 -> "deleted", transient -> "unknown". A short
         #     index (e.g. a down Nova cell) must not be read as "deleted".
         #   - index is None (build failed) -> legacy per-resource path.
-        if not resource.resource_id:
+        if not resource.resource_id or resource.kind is not ResourceKind.INSTANCE:
             return resource
-        if resource.kind is ResourceKind.INSTANCE:
-            if index is not None and resource.resource_id in index.servers:
-                return _apply_server(resource, index.servers[resource.resource_id])
-            return self._enrich_instance(resource)
-        return resource
+        if index is not None and resource.resource_id in index:
+            return _apply_server(resource, index[resource.resource_id])
+        return self._enrich_instance(resource)
 
     def _enrich_instance(self, resource: ResourceCost) -> ResourceCost:
         try:
@@ -202,21 +196,6 @@ class OpenStackServiceImpl:
             return replace(resource, name=resource.resource_id, status="unknown")
         return _apply_server(resource, server)
 
-    def _safe_get_user(self, user_id: str) -> dict[str, Any] | None:
-        """Resolve one user. Returns None ONLY on a definitive 404 (the user is
-        gone -- skip permanently). A transient failure that survives retries
-        propagates so the caller records the recipient as unresolved instead of
-        silently dropping their report."""
-        user = self._fetch_user(user_id)
-        if user is None:
-            LOGGER.info("User %s not found (404); skipping recipient", user_id)
-            return None
-        return {
-            "id": getattr(user, "id", user_id),
-            "name": getattr(user, "name", None),
-            "email": getattr(user, "email", None),
-        }
-
     @STANDARD_RETRY
     def _fetch_user(self, user_id: str) -> Any | None:
         """GET one user, retrying transient errors with backoff. A definitive
@@ -236,9 +215,7 @@ def _user_id_from_assignment(assignment: Any) -> str | None:
 
 def _apply_server(resource: ResourceCost, server: Any) -> ResourceCost:
     flavor = getattr(server, "flavor", {}) or {}
-    vcpus = flavor.get("vcpus") if isinstance(flavor, dict) else getattr(flavor, "vcpus", None)
-    ram = flavor.get("ram") if isinstance(flavor, dict) else getattr(flavor, "ram", None)
-    specs = _format_instance_specs(vcpus, ram)
+    specs = _format_instance_specs(flavor.get("vcpus"), flavor.get("ram"))
     return replace(
         resource,
         name=str(getattr(server, "name", None) or resource.resource_id),

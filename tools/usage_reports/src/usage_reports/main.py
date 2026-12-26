@@ -20,8 +20,7 @@ LOGGER = logging.getLogger(__name__)
 
 def main(argv: Sequence[str] | None = None) -> int:
     configure_logging("INFO")
-    args = _parse_args(argv)
-    return int(args.func(args))
+    return _handle_generate(_parse_args(argv))
 
 
 def _handle_generate(args: argparse.Namespace) -> int:
@@ -97,7 +96,6 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "by default so a test send does not suppress the next scheduled run."
         ),
     )
-    generate_parser.set_defaults(func=_handle_generate)
 
     parsed_argv = list(sys.argv[1:] if argv is None else argv)
     if not parsed_argv or parsed_argv[0].startswith("-"):

@@ -57,8 +57,7 @@ def test_parse_args_record_deliveries_flag() -> None:
 
 def test_parse_args_no_args_uses_generate() -> None:
     args = main_module._parse_args([])
-    # generate handler resolved
-    assert args.func is not None
+    assert args.command == "generate"
 
 
 def test_main_generate_dispatches() -> None:
