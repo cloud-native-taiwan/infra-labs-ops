@@ -1,0 +1,21 @@
+---
+- name: Find enabled holders
+  ansible.builtin.find:
+    paths: /etc/systemd/system/multi-user.target.wants
+    patterns: "gpu-idle@*.service"
+    file_type: link
+  register: gpu_idle_enabled
+
+- name: Retire holders of cards no longer listed
+  ansible.builtin.systemd:
+    name: "{{ item.path | basename }}"
+    enabled: false
+    state: stopped
+  loop: "{{ gpu_idle_enabled.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: item.path | basename | replace('gpu-idle@', '') | replace('.service', '') not in gpu_idle_devices
+
+- name: Set up holders
+  ansible.builtin.include_tasks: holders.yml
+  when: gpu_idle_devices | length > 0

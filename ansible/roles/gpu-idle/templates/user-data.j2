@@ -1,0 +1,36 @@
+#!/bin/bash
+# Builds the holder guest: load the NVIDIA driver with persistence on, nothing else.
+set -e
+# Power off on failure too; the build checks for the marker below.
+trap 'sync; systemctl poweroff' EXIT
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends "linux-headers-$(uname -r)" \
+  nvidia-headless-{{ gpu_idle_driver_branch }} nvidia-utils-{{ gpu_idle_driver_branch | regex_replace('-open$', '') }}
+modinfo nvidia > /dev/null
+
+echo 'blacklist nouveau' > /etc/modprobe.d/gpu-idle.conf
+echo nvidia > /etc/modules-load.d/gpu-idle.conf
+mkdir -p /etc/systemd/system/nvidia-persistenced.service.d
+cat > /etc/systemd/system/nvidia-persistenced.service.d/override.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/nvidia-persistenced --user nvidia-persistenced --persistence-mode
+UNIT
+cat > /etc/systemd/system/gpu-idle-report.service <<'UNIT'
+[Unit]
+After=nvidia-persistenced.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 60; nvidia-smi --query-gpu=name,persistence_mode,pstate,power.draw,temperature.gpu --format=csv,noheader > /dev/ttyS0 2>&1'
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl enable gpu-idle-report.service
+systemctl add-wants multi-user.target nvidia-persistenced.service
+# The guest runs without a network and never updates.
+systemctl mask unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer \
+  snapd.service snapd.socket snapd.seeded.service systemd-networkd-wait-online.service
+touch /etc/cloud/cloud-init.disabled
+sync
+echo GPU_IDLE_BUILD_OK > /dev/ttyS0

@@ -1,0 +1,46 @@
+#!/usr/bin/python3
+"""libvirt QEMU hook: free a GPU from its idle holder before a guest starts, give it back after.
+
+Runs inside the nova_libvirt container (host PID namespace, privileged), so it
+enters the host mount namespace to reach systemd and docker.
+"""
+
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+# The container's own environment does not apply on the host.
+HOST_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+ACTIONS = {("prepare", "begin"): "yield", ("release", "end"): "reclaim"}
+
+
+def pci_addresses(domain_xml):
+    """Return host PCI addresses of the guest's passthrough devices."""
+    return [
+        "{:04x}:{:02x}:{:02x}.{:x}".format(
+            *(int(a.get(k), 16) for k in ("domain", "bus", "slot", "function"))
+        )
+        for a in ET.fromstring(domain_xml).findall(
+            "./devices/hostdev[@type='pci']/source/address"
+        )
+    ]
+
+
+def main(argv, domain_xml):
+    action = ACTIONS.get(tuple(argv[2:4]))
+    if action is None or "<hostdev" not in domain_xml:
+        return 0
+    processes = [
+        subprocess.Popen(
+            ["nsenter", "-t", "1", "-m", "/usr/local/sbin/gpu-idle-vm", action, addr, argv[1]],
+            stdin=subprocess.DEVNULL,
+            env=HOST_ENV,
+        )
+        for addr in pci_addresses(domain_xml)
+    ]
+    # Wait for every card, even after one failed.
+    return int(any([process.wait() for process in processes]))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, sys.stdin.read()))

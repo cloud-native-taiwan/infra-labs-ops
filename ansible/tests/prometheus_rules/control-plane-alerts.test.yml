@@ -210,6 +210,16 @@ tests:
         alertname: KollaContainerDown
         exp_alerts: []
 
+  # R2 -- a gpu-idle holder is removed each time a guest takes its GPU.
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{name="gpu-idle-0000-81-00.0",image="registry.cloudnative.tw/kolla/nova-libvirt:2026.2",instance="192.168.113.14:18080"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: KollaContainerDown
+        exp_alerts: []
+
   # R2 -- the one-shot mariabackup container exits after every backup run.
   - interval: 1m
     input_series:

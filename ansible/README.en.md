@@ -40,6 +40,7 @@ This directory is the entry point for the Infra Labs Ansible configuration. All 
 | [`setup-mariadb-backup.yml`](playbooks/setup-mariadb-backup.yml) | deploy host | systemd timer: weekly full Sunday 02:00, incremental Monday-Saturday 02:00 (`kolla-ansible mariadb-backup` as the deploy user); each successful run records a timestamp for `DeployHostTaskStale` |
 | [`setup-cert-renewal.yml`](playbooks/setup-cert-renewal.yml) | deploy host | certbot + Cloudflare DNS-01 auto-renewal timer (00:00 and 12:00 daily); refreshes edge HAProxy, Harbor, and the kolla fleet independently after renewal (one failing does not skip the others, but fails the run); a successful run records a timestamp for `DeployHostTaskStale` |
 | [`setup-control-plane-alert-collector.yml`](playbooks/setup-control-plane-alert-collector.yml) | `compute` | Deploy the control-plane landmine alert collector (per-host systemd timer, RabbitMQ partition / OVN chassis) to the node_exporter textfile |
+| [`setup-gpu-idle.yml`](playbooks/setup-gpu-idle.yml) | `compute` | Keep idle passthrough GPUs in low power; needs a Kolla reconfigure for the libvirt hook, see [`gpu-idle`](roles/gpu-idle/README.en.md) |
 | [`deploy-haproxy.yml`](playbooks/deploy-haproxy.yml) | `deploy_host` | Deploy HAProxy edge reverse proxy; does not manage or remove NGINX |
 | [`deploy-account-automation.yml`](playbooks/deploy-account-automation.yml) | `deploy_host` | Deploy the `tools/account_automation` container |
 | [`cluster-shutdown.yml`](playbooks/cluster-shutdown.yml) / [`cluster-startup.yml`](playbooks/cluster-startup.yml) | `managed_hosts` (whole cluster, no `--limit`) | Attended graceful power-off and cold start of the whole cluster (e.g. a switch replacement); see [`docs/runbooks/cluster-power.md`](../docs/runbooks/cluster-power.md) |
@@ -57,6 +58,7 @@ This directory is the entry point for the Infra Labs Ansible configuration. All 
 | [`bbr`](roles/bbr) | BBR congestion control | `tasks/main.yml` |
 | [`tuning`](roles/tuning) | NVMe scheduler, THP, NIC ring buffer | [README](roles/tuning/README.md) / [en](roles/tuning/README.en.md) |
 | [`openstack05_battlemage`](roles/openstack05_battlemage) | openstack05-only backports kernel APT pin, GRUB flags, SR-IOV restore unit | `tasks/main.yml` |
+| [`gpu-idle`](roles/gpu-idle) | Keeps idle passthrough NVIDIA GPUs in P8 with a holder VM; a libvirt hook hands the card to Nova guests | [README](roles/gpu-idle/README.md) / [en](roles/gpu-idle/README.en.md) |
 | [`ceph-bootstrap`](roles/ceph-bootstrap) | Ceph apt repo (bookworm suite, tentacle release), cephadm install | `tasks/main.yml` |
 | [`ceph-config`](roles/ceph-config) | Ceph day-2 config IaC (audit / apply / verify) | [README](roles/ceph-config/README.md) / [en](roles/ceph-config/README.en.md) |
 | [`health-gate`](roles/health-gate) | HA pre-flight gate for disruptive operations (Galera/RabbitMQ/Ceph/OVN/hazards, fail closed) | [README](roles/health-gate/README.md) / [en](roles/health-gate/README.en.md) |

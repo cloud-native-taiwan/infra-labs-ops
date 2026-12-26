@@ -1,0 +1,19 @@
+---
+# PCI addresses of passthrough GPUs that waste power unless an NVIDIA driver holds them.
+gpu_idle_devices: []
+
+gpu_idle_dir: /var/lib/gpu-idle
+gpu_idle_hook_dir: /usr/local/lib/gpu-idle/hooks
+# QEMU comes from the running Kolla image: installing it on the host would
+# change the group of /dev/kvm that nova_libvirt relies on.
+gpu_idle_qemu_image: registry.cloudnative.tw/kolla/nova-libvirt:2026.2
+
+gpu_idle_base_url: https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img
+gpu_idle_base_sha256: ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
+gpu_idle_driver_branch: 580-server
+
+# Overrides the kernel's reset method for these cards (e.g. bus); empty keeps the default.
+gpu_idle_reset_method: ""
+
+# Named after its inputs, so changing the driver or base image rebuilds it.
+gpu_idle_disk: "holder-{{ (gpu_idle_base_sha256 ~ lookup('ansible.builtin.template', 'user-data.j2')) | hash('sha256') | truncate(12, true, '') }}.qcow2"

@@ -1,0 +1,137 @@
+---
+- name: Create gpu-idle directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ gpu_idle_dir }}"
+    - "{{ gpu_idle_hook_dir }}"
+
+- name: Check for a holder image built from the current inputs
+  ansible.builtin.stat:
+    path: "{{ gpu_idle_dir }}/{{ gpu_idle_disk }}"
+  register: gpu_idle_holder_image
+
+- name: Stage holder script
+  ansible.builtin.template:
+    src: gpu-idle-vm.j2
+    dest: "{{ gpu_idle_dir }}/gpu-idle-vm"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Build holder image
+  when: not gpu_idle_holder_image.stat.exists
+  block:
+    - name: Install image build tools
+      ansible.builtin.apt:
+        name:
+          - cloud-image-utils
+          - qemu-utils
+        state: present
+        install_recommends: false
+
+    - name: Download Ubuntu cloud image
+      ansible.builtin.get_url:
+        url: "{{ gpu_idle_base_url }}"
+        dest: "{{ gpu_idle_dir }}/base.img"
+        checksum: "sha256:{{ gpu_idle_base_sha256 }}"
+        mode: "0644"
+
+    - name: Write holder user-data
+      ansible.builtin.template:
+        src: user-data.j2
+        dest: "{{ gpu_idle_dir }}/user-data"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Boots the image once with a network and no GPU to install the driver.
+    - name: Install the driver into the holder image
+      ansible.builtin.command: "{{ gpu_idle_dir }}/gpu-idle-vm build"
+      changed_when: true
+      async: 2400
+      poll: 15
+
+# Only after the build: the script names the new image.
+- name: Install holder script
+  ansible.builtin.copy:
+    src: "{{ gpu_idle_dir }}/gpu-idle-vm"
+    dest: /usr/local/sbin/gpu-idle-vm
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart running holders
+
+- name: Deploy holder unit
+  ansible.builtin.template:
+    src: gpu-idle@.service.j2
+    dest: /etc/systemd/system/gpu-idle@.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+# After the script it calls: a hook without it would block every passthrough guest.
+- name: Install libvirt hook
+  ansible.builtin.copy:
+    src: qemu
+    dest: "{{ gpu_idle_hook_dir }}/qemu"
+    owner: root
+    group: root
+    mode: "0755"
+
+# Its age tells gpu-idle-vm whether libvirtd started after the hook existed.
+- name: Record when the hook was first installed
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ gpu_idle_dir }}/hook-installed"
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Reload systemd before touching the holders
+  ansible.builtin.meta: flush_handlers
+
+- name: Find holder images
+  ansible.builtin.find:
+    paths: "{{ gpu_idle_dir }}"
+    patterns: "holder*.qcow2*"
+  register: gpu_idle_images
+
+- name: Remove outdated holder images
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ gpu_idle_images.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: item.path | basename != gpu_idle_disk
+
+# Without a live hook, a running holder would make Nova guests fail on a busy card.
+- name: Check that libvirt runs the hook
+  ansible.builtin.command: /usr/local/sbin/gpu-idle-vm hook-live
+  register: gpu_idle_hook_live
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Explain why holders are off
+  ansible.builtin.debug:
+    msg: >-
+      nova_libvirt does not run the hook. Reconfigure Kolla for this host
+      (see the role README), then run this playbook again.
+  when: gpu_idle_hook_live.rc != 0
+
+- name: Run holders only while libvirt has the hook
+  ansible.builtin.systemd:
+    name: "gpu-idle@{{ item }}.service"
+    enabled: "{{ gpu_idle_hook_live.rc == 0 }}"
+    state: "{{ 'started' if gpu_idle_hook_live.rc == 0 else 'stopped' }}"
+    no_block: true
+  loop: "{{ gpu_idle_devices }}"

@@ -1,0 +1,131 @@
+#!/bin/bash
+# Holds an idle passthrough GPU in a tiny VM so the NVIDIA driver keeps it in P8.
+# usage: gpu-idle-vm {build|hook-live} | {run|stop|cleanup|free} <pci-address>
+#        gpu-idle-vm {yield|reclaim} <pci-address> <guest>
+set -euo pipefail
+
+DIR={{ gpu_idle_dir }}
+IMAGE={{ gpu_idle_qemu_image }}
+DISK="$DIR/{{ gpu_idle_disk }}"
+RESET_METHOD="{{ gpu_idle_reset_method }}"
+cmd=$1
+addr=${2:-}
+guest=${3:-}
+name="gpu-idle-${addr//:/-}"
+unit="gpu-idle@${addr}.service"
+device="/sys/bus/pci/devices/${addr}"
+# Names the guest that owns the card, from before it starts until it is gone.
+claim="/run/gpu-idle/${addr}.claimed"
+# Held while a holder container is created, so a claim is made before or after, never during.
+lock="/run/gpu-idle/${addr}.lock"
+mkdir -p /run/gpu-idle
+
+vfio_group() { basename "$(readlink -e "$device/iommu_group")"; }
+
+# True when no process has the card's VFIO group open.
+is_free() {
+  local group holders
+  group=$(vfio_group)
+  # find exits non-zero when a process ends mid-scan; only its output matters.
+  holders=$(find /proc/[0-9]*/fd -lname "/dev/vfio/${group}" -print -quit 2>/dev/null || true)
+  [ -z "$holders" ]
+}
+
+# Cards that need a reset override were only tested awake (D0), so wake them too.
+prepare_card() {
+  [ -n "$RESET_METHOD" ] || return 0
+  echo on > "$device/power/control"
+  echo "$RESET_METHOD" > "$device/reset_method"
+}
+
+case "$cmd" in
+  build)
+    rm -f "$DIR/build.log"
+    docker rm -f gpu-idle-build > /dev/null 2>&1 || true
+    qemu-img convert -O qcow2 "$DIR/base.img" "$DISK.tmp"
+    qemu-img resize "$DISK.tmp" 12G
+    cloud-localds "$DIR/seed.img" "$DIR/user-data"
+    docker run --rm --name gpu-idle-build --network host --device /dev/kvm \
+      -v "$DIR:$DIR" --entrypoint qemu-system-x86_64 "$IMAGE" \
+      -machine q35,accel=kvm -cpu host -smp 4 -m 4096 -nodefaults -display none -no-reboot \
+      -drive "file=$DISK.tmp,if=virtio,format=qcow2" \
+      -drive "file=$DIR/seed.img,if=virtio,format=raw,readonly=on" \
+      -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+      -serial "file:$DIR/build.log"
+    grep -aq GPU_IDLE_BUILD_OK "$DIR/build.log"
+    mv "$DISK.tmp" "$DISK"
+    ;;
+  # libvirtd only picks up a hook that exists when it starts.
+  hook-live)
+    docker exec nova_libvirt test -x /etc/libvirt/hooks/qemu
+    started=$(docker inspect -f '{% raw %}{{.State.StartedAt}}{% endraw %}' nova_libvirt)
+    [ "$(date -d "$started" +%s)" -gt "$(stat -c %Y "$DIR/hook-installed")" ]
+    ;;
+  run)
+    exec 9> "$lock"
+    flock 9
+    # Checked again here because ExecStartPre waits after ExecCondition ran.
+    if [ -e "$claim" ] || ! is_free; then exit 0; fi
+    prepare_card
+    docker run -d --rm --name "$name" --network none \
+      --ulimit memlock=-1:-1 --device /dev/kvm --device /dev/vfio/vfio \
+      --device "/dev/vfio/$(vfio_group)" -v "$DIR:$DIR:ro" \
+      --entrypoint qemu-system-x86_64 "$IMAGE" \
+      -machine q35,accel=kvm -cpu host -smp 1 -m 2048 -nodefaults -display none \
+      -drive "file=$DISK,if=virtio,format=qcow2,snapshot=on" \
+      -device pcie-root-port,id=rp0 -device "vfio-pci,host=${addr},bus=rp0" \
+      -serial stdio 9>&-
+    exec 9>&-
+    exec docker attach --no-stdin --sig-proxy=false "$name"
+    ;;
+  stop)
+    docker stop -t 10 "$name"
+    ;;
+  cleanup)
+    docker rm -f "$name" > /dev/null 2>&1 || true
+    ;;
+  free)
+    # 255 makes ExecCondition fail the unit instead of skipping it.
+    [ -e "$device" ] || exit 255
+    [ ! -e "$claim" ] && is_free
+    ;;
+  # Called by the libvirt hook before a guest takes the card; non-zero aborts that start.
+  yield)
+    # is-active is false while a holder is still waiting to start, so compare the state.
+    systemctl is-enabled --quiet "$unit" \
+      || [ "$(systemctl show -p ActiveState --value "$unit")" != inactive ] || exit 0
+    exec 9> "$lock"
+    flock -w 30 9
+    if [ -e "$claim" ] && [ "$(cat "$claim")" != "$guest" ] && ! is_free; then
+      echo "gpu-idle: ${addr} belongs to $(cat "$claim")" >&2
+      exit 1
+    fi
+    echo "$guest" > "$claim"
+    exec 9>&-
+    timeout 45 systemctl stop "$unit" || true
+    for _ in $(seq 20); do
+      docker rm -f "$name" > /dev/null 2>&1 || true
+      if is_free; then
+        prepare_card
+        exit 0
+      fi
+      sleep 1
+    done
+    echo "gpu-idle: ${addr} still in use after stopping its holder" >&2
+    exit 1
+    ;;
+  reclaim)
+    exec 9> "$lock"
+    flock -w 30 9
+    # A guest that failed to start must not release a card another guest owns.
+    if [ -e "$claim" ] && [ "$(cat "$claim")" != "$guest" ]; then exit 0; fi
+    rm -f "$claim"
+    exec 9>&-
+    systemctl is-enabled --quiet "$unit" || exit 0
+    systemctl start --no-block "$unit"
+    ;;
+  *)
+    echo "unknown command: $cmd" >&2
+    exit 2
+    ;;
+esac

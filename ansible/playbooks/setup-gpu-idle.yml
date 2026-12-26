@@ -1,0 +1,8 @@
+---
+# Keep idle passthrough GPUs in P8 without taking them away from Nova users.
+# See roles/gpu-idle/README.en.md for the Kolla step this needs.
+- name: Deploy idle GPU holders
+  hosts: compute
+  become: true
+  roles:
+    - gpu-idle

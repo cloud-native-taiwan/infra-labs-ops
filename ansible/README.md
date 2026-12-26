@@ -40,6 +40,7 @@
 | [`setup-mariadb-backup.yml`](playbooks/setup-mariadb-backup.yml) | deploy host | 建立 systemd timer：每週日 02:00 完整備份、週一至週六 02:00 增量備份（以 deploy 使用者執行 `kolla-ansible mariadb-backup`）；每次成功執行會記錄時間戳供 `DeployHostTaskStale` 告警使用 |
 | [`setup-cert-renewal.yml`](playbooks/setup-cert-renewal.yml) | deploy host | 建立 certbot + Cloudflare DNS-01 自動續期 timer（每日 00:00 與 12:00），續期後各自獨立更新邊緣 HAProxy、Harbor 與 kolla fleet（其中一項失敗不會跳過其他項，但整次執行判定失敗）；成功執行會記錄時間戳供 `DeployHostTaskStale` 告警使用 |
 | [`setup-control-plane-alert-collector.yml`](playbooks/setup-control-plane-alert-collector.yml) | `compute` | 部署控制平面地雷告警 collector（per-host systemd timer，RabbitMQ 分區 / OVN chassis）寫入 node_exporter textfile |
+| [`setup-gpu-idle.yml`](playbooks/setup-gpu-idle.yml) | `compute` | 讓閒置的 passthrough GPU 維持低功耗；需要以 Kolla reconfigure 掛載 libvirt hook，見 [`gpu-idle`](roles/gpu-idle/README.md) |
 | [`deploy-haproxy.yml`](playbooks/deploy-haproxy.yml) | `deploy_host` | 部署 HAProxy edge reverse proxy（不管理或移除 NGINX） |
 | [`deploy-account-automation.yml`](playbooks/deploy-account-automation.yml) | `deploy_host` | 部署 `tools/account_automation` container |
 | [`cluster-shutdown.yml`](playbooks/cluster-shutdown.yml) / [`cluster-startup.yml`](playbooks/cluster-startup.yml) | `managed_hosts`（全叢集，不可 `--limit`） | 有人值守的全叢集優雅關機與冷啟動（例如更換交換器）；見 [`docs/runbooks/cluster-power.md`](../docs/runbooks/cluster-power.md)（僅英文） |
@@ -57,6 +58,7 @@
 | [`bbr`](roles/bbr) | BBR congestion control | `tasks/main.yml` |
 | [`tuning`](roles/tuning) | NVMe scheduler、THP、NIC ring buffer | [README](roles/tuning/README.md) / [en](roles/tuning/README.en.md) |
 | [`openstack05_battlemage`](roles/openstack05_battlemage) | openstack05 專屬 backports kernel APT pin、GRUB flag、SR-IOV restore | `tasks/main.yml` |
+| [`gpu-idle`](roles/gpu-idle) | 以 holder VM 讓閒置的 passthrough NVIDIA GPU 維持在 P8；libvirt hook 會把顯卡交給 Nova guest | [README](roles/gpu-idle/README.md) / [en](roles/gpu-idle/README.en.md) |
 | [`ceph-bootstrap`](roles/ceph-bootstrap) | Ceph apt repo（bookworm suite, tentacle release）、cephadm 安裝 | `tasks/main.yml` |
 | [`ceph-config`](roles/ceph-config) | Ceph day-2 config IaC（audit / apply / verify） | [README](roles/ceph-config/README.md) / [en](roles/ceph-config/README.en.md) |
 | [`health-gate`](roles/health-gate) | 擾動性操作前的 HA 健康閘門（Galera/RabbitMQ/Ceph/OVN/hazards，fail closed） | [README](roles/health-gate/README.md) / [en](roles/health-gate/README.en.md) |

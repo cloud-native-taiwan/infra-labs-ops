@@ -6,9 +6,15 @@ network_manage: true
 manage_grub: true
 grub_vfio_enable: true
 grub_blacklist_nouveau: true
-# RTX A5000 (nova alias NVIDIA-A5000-24Q): bound to vfio-pci so the idle card drops to D3hot.
+# RTX A5000 (nova alias NVIDIA-A5000-24Q): bound to vfio-pci for passthrough; low idle power needs gpu_idle_devices.
 grub_vfio_pci_ids:
   - "10de:2231"
+# Idle holder VM, see roles/gpu-idle. The A5000 hit a fatal PCIe completion
+# timeout on 2026-12-25 with FLR and driver 580; bus reset and 620-open worked.
+gpu_idle_devices:
+  - "0000:c4:00.0"
+gpu_idle_driver_branch: 620-open
+gpu_idle_reset_method: bus
 grub_iommu_enable: true
 grub_cmdline_linux:
   - zswap.enabled=1

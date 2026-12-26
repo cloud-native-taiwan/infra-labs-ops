@@ -42,6 +42,13 @@ localhost       ansible_connection=local
 [non-openstack]
 openstack06 ansible_user=debian neutron_external_interface="bond0.2116,bond0.2240" network_interface=bond0.1113 api_interface=bond0.1113 storage_interface=bond0 tunnel_interface=bond0.100 migration_interface=bond0.101
 
+# Hosts whose libvirt needs the GPU handover hook (ansible/roles/gpu-idle).
+[gpu-idle]
+openstack[04:05]
+
+[gpu-idle:vars]
+nova_libvirt_extra_volumes=["/usr/local/lib/gpu-idle/hooks:/etc/libvirt/hooks:ro"]
+
 [baremetal:children]
 control
 network

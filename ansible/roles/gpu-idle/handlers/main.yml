@@ -1,0 +1,10 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# try-restart: a card that belongs to a guest right now is left alone.
+- name: Restart running holders
+  ansible.builtin.command:  # noqa: command-instead-of-module
+    argv: "{{ ['systemctl', '--no-block', 'try-restart'] + ['gpu-idle@'] | product(gpu_idle_devices) | map('join') | list }}"
+  changed_when: true

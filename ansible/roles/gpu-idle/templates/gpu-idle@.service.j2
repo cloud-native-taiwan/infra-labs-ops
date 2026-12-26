@@ -1,0 +1,19 @@
+[Unit]
+Description=Keep idle GPU %i in its low-power state
+Requires=docker.service
+After=docker.service
+
+[Service]
+# Skips quietly, without failing, while a Nova guest owns the card.
+ExecCondition=/usr/local/sbin/gpu-idle-vm free %i
+# A guest that is only rebooting takes the card back within this delay.
+ExecStartPre=-/bin/sleep 30
+ExecStart=/usr/local/sbin/gpu-idle-vm run %i
+ExecStop=-/usr/local/sbin/gpu-idle-vm stop %i
+ExecStopPost=/usr/local/sbin/gpu-idle-vm cleanup %i
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
