@@ -1,13 +1,8 @@
 ---
-- name: Check for systemd-resolved unit in /lib
-  ansible.builtin.stat:
-    path: /lib/systemd/system/systemd-resolved.service
-  register: network_resolved_unit_lib
-
-- name: Check for systemd-resolved unit in /usr/lib
+- name: Check for systemd-resolved unit
   ansible.builtin.stat:
     path: /usr/lib/systemd/system/systemd-resolved.service
-  register: network_resolved_unit_usr
+  register: network_resolved_unit
 
 # Point-of-apply refusal: do not template bond0 against NIC names that do not
 # exist on the live host. The bond slaves come from inventory (interface1 /
@@ -82,7 +77,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: network_resolved_unit_lib.stat.exists or network_resolved_unit_usr.stat.exists
+  when: network_resolved_unit.stat.exists
   notify: Restart Resolved
 
 # Restart now, inside this host's serial batch, then hold the play until the

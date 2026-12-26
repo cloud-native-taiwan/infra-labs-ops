@@ -54,8 +54,8 @@
 - name: Use Japan pool for NTP
   ansible.builtin.replace:
     path: /etc/chrony/chrony.conf
-    regexp: "{{ chrony_pool_from | regex_escape }}"
-    replace: "{{ chrony_pool_to }}"
+    regexp: 'pool 2\.debian\.pool\.ntp\.org iburst'
+    replace: pool 0.jp.pool.ntp.org iburst
   notify: Restart Chrony
 
 - name: Install CPU governor systemd unit

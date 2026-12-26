@@ -2,18 +2,11 @@ import unittest
 from pathlib import Path
 
 import yaml
-from ansible.inventory.manager import InventoryManager
-from ansible.parsing.dataloader import DataLoader
+from conftest import inventory_groups
 
 ANSIBLE_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = ANSIBLE_DIR.parent
 KOLLA_DIR = REPO_ROOT / "kolla"
-
-
-def inventory_groups(path: Path) -> dict[str, list[str]]:
-    """Return group -> host list using Ansible's own inventory parser."""
-    inventory = InventoryManager(loader=DataLoader(), sources=[str(path)])
-    return inventory.get_groups_dict()
 
 
 class KollaStructureTests(unittest.TestCase):

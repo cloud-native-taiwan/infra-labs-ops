@@ -18,24 +18,10 @@ HAPROXY_TEMPLATES = ANSIBLE_DIR / "roles/haproxy/templates"
 def _base_vars() -> dict:
     """Baseline variables; tests override them to reach other branches."""
     return {
-        "haproxy_stats_socket": "/run/haproxy/admin.sock",
-        "haproxy_global_maxconn": 4096,
-        "haproxy_ssl_bind_ciphers": ["ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-RSA-AES128-GCM-SHA256"],
-        "haproxy_ssl_bind_ciphersuites": ["TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384"],
-        "haproxy_ssl_bind_options": "ssl-min-ver TLSv1.2 no-tls-tickets",
-        "haproxy_default_timeout_connect": "5s",
-        "haproxy_default_timeout_client": "900s",
-        "haproxy_default_timeout_server": "900s",
-        "haproxy_default_timeout_http_request": "10s",
-        "haproxy_default_timeout_http_keep_alive": "10s",
-        "haproxy_default_timeout_queue": "30s",
-        "haproxy_default_timeout_tunnel": "1h",
-        "haproxy_bind_address": "*",
         "haproxy_http_port": 80,
         "haproxy_https_port": 443,
         "haproxy_cert_bundle": "/etc/haproxy/certs/cloudnative.tw.pem",
         "haproxy_http_redirect_to_https": True,
-        "haproxy_unknown_host_status": 404,
         "haproxy_http_routes": [
             {"name": "harbor", "hostnames": ["Registry.CloudNative.tw"], "backend": "harbor"},
         ],
@@ -143,3 +129,17 @@ class HaproxyRenderTests(unittest.TestCase):
         self.assertNotIn("option httpchk", rendered)
         # A server with no ssl/sni still gets the default check flag.
         self.assertIn("server bmc 127.0.0.1:9080 check", rendered)
+
+    def test_health_check_without_host_sends_no_host_header(self):
+        rendered = _render(
+            {
+                "haproxy_backends": [
+                    {
+                        "name": "bmc",
+                        "health_check": {"uri": "/healthz"},
+                        "servers": [{"name": "bmc", "address": "127.0.0.1:9080"}],
+                    },
+                ],
+            }
+        )
+        self.assertIn("    http-check send meth GET uri /healthz\n", rendered)

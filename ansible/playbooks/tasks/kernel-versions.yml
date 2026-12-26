@@ -1,0 +1,24 @@
+---
+# Shared by reboot.yml and health-check.yml. Registers running_kernel and
+# newest_kernel.
+- name: Read current running kernel with uname -r
+  ansible.builtin.command:
+    argv:
+      - uname
+      - -r
+  register: running_kernel
+  changed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+
+- name: Find newest installed kernel image
+  ansible.builtin.shell: |
+    set -o pipefail
+    ls -1 /boot/vmlinuz-* \
+      | sed 's#^/boot/vmlinuz-##' \
+      | sort -V \
+      | tail -n 1
+  args:
+    executable: /bin/bash
+  register: newest_kernel
+  changed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"

@@ -1,0 +1,33 @@
+---
+# Shared by reboot.yml and cluster-shutdown.yml. Input: silence_host (runs
+# prometheus_alertmanager), silence_author, silence_duration, silence_comment,
+# silence_matcher. Registers alertmanager_silence; amtool prints the silence
+# ID on stdout.
+#
+# Load it with import_tasks: a skipped include_tasks would leave
+# alertmanager_silence undefined for the tasks that read it.
+#
+# Best-effort: a failed silence must never block the caller, only cost some
+# alert noise. The listen address is read from the running container instead
+# of being hardcoded.
+- name: Create Alertmanager silence
+  ansible.builtin.shell: |
+    set -o pipefail
+    addr=$(docker exec prometheus_alertmanager \
+      sh -c "tr '\0' '\n' < /proc/1/cmdline" \
+      | sed -n 's/^--web.listen-address=//p')
+    docker exec prometheus_alertmanager amtool \
+      --alertmanager.url="http://${addr}" silence add \
+      --author {{ silence_author | quote }} \
+      --duration {{ silence_duration | quote }} \
+      --comment {{ silence_comment | quote }} \
+      {{ silence_matcher | quote }}
+  args:
+    executable: /bin/bash
+  register: alertmanager_silence
+  changed_when: alertmanager_silence.rc | default(1) == 0
+  failed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+  # A timeout bypasses failed_when; it must still not block.
+  ignore_errors: true  # noqa: ignore-errors
+  delegate_to: "{{ silence_host }}"

@@ -1,0 +1,24 @@
+---
+# Shared by reboot.yml and health-check.yml, which gate the import on the
+# numa_local_oom_history hazard. Optional input: numa_fail_advice (appended to
+# the failure message).
+- name: Count host NUMA nodes
+  ansible.builtin.shell: |
+    set -o pipefail
+    find /sys/devices/system/node -maxdepth 1 \
+      -name 'node[0-9]*' | wc -l
+  args:
+    executable: /bin/bash
+  register: numa_nodes
+  changed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+
+- name: Assert single NUMA node
+  ansible.builtin.assert:
+    that:
+      - numa_nodes.stdout | trim | int == 1
+    fail_msg: >-
+      {{ inventory_hostname }} exposes
+      {{ numa_nodes.stdout | trim }} NUMA nodes; expected 1.
+      A BIOS regression (NPS1/L3-as-NUMA) reintroduces strict-pinned
+      VM OOMs{{ numa_fail_advice | default('') }}.

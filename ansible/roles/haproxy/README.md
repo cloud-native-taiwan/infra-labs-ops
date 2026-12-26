@@ -36,7 +36,8 @@ ansible-playbook playbooks/deploy-haproxy.yml --limit deploy01 -e haproxy_servic
 | `haproxy_backends` | Harbor backend at `127.0.0.1:8443`, BMC backend at `127.0.0.1:9080` |
 
 Add more hostnames by extending `haproxy_http_routes` and `haproxy_backends` in
-inventory variables rather than editing the template.
+inventory variables rather than editing the template. Timeouts, TLS policy and the bind
+address are fixed in the template.
 
 The bundle is a copy taken at deploy time. `ansible/files/cert-renewal.sh`
 rewrites it and reloads HAProxy after each Let's Encrypt renewal, so the path

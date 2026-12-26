@@ -1,8 +1,8 @@
 ---
 ansible_user: debian
 
-ssh_authorized_keys_src: "{{ (inventory_dir | default(playbook_dir + '/..')) }}/private/authorized_keys"
-mail_passwd_client_src: "{{ (inventory_dir | default(playbook_dir + '/..')) }}/private/passwd.client"
+ssh_authorized_keys_src: "{{ inventory_dir }}/private/authorized_keys"
+mail_passwd_client_src: "{{ inventory_dir }}/private/passwd.client"
 mail_passwd_client_group: Debian-exim
 
 base_packages:
@@ -22,16 +22,15 @@ base_packages:
   - unattended-upgrades
   - logrotate
 
-chrony_pool_from: "pool 2.debian.pool.ntp.org iburst"
-chrony_pool_to: "pool 0.jp.pool.ntp.org iburst"
 cpu_governor: schedutil
 root_mail_alias: infra@cloudnative.tw
 mailname: cloudnative.tw
 
-grub_zswap_modules:
-  - zstd
-
 network_restart_delay_seconds: 15
+# What the reboot, health-check and cluster-startup checks expect. It does not
+# set the MTU: roles/network/templates/bond0.j2 has its own literal, so change
+# both together.
+bond0_mtu: 9000
 
 sysctl_config:
   # --- Network buffer tuning (64 MiB max) ---

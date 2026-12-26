@@ -1,0 +1,12 @@
+---
+# Shared by cluster-shutdown.yml and cluster-startup.yml.
+# ignore_errors on a probe keeps a host that became unreachable from
+# stopping the play: it silently leaves ansible_play_hosts instead.
+- name: Assert no host dropped out of the play
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts | sort == ansible_play_hosts_all | sort
+    fail_msg: >-
+      Lost hosts: {{ ansible_play_hosts_all | difference(ansible_play_hosts) }}.
+      Their state is unknown; stop here and check them.
+  run_once: true

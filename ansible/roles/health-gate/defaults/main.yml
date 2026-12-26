@@ -48,6 +48,16 @@ health_gate_galera_password: "{{ database_password }}"
 # polled one node after another (about 30 min worst case for 3 controllers).
 health_gate_galera_wait_for_sync: false
 health_gate_galera_sync_retries: 60
+# Internal (do not override): wsrep variables from one node's query result,
+# bound to _health_gate_galera_result by the task using it. --batch prints one
+# "NAME<TAB>VALUE" line per variable; split each line once on whitespace into
+# a dict (values like "Joining: receiving State Transfer" contain spaces). No
+# regex: escape sequences inside a YAML block scalar reach Jinja un-unescaped
+# on ansible-core 2.19+. A line with an empty value is dropped (selectattr '1'
+# defined) rather than crashing dict().
+health_gate_galera_wsrep: >-
+  {{ dict(_health_gate_galera_result.stdout_lines | default([])
+          | map('split', none, 1) | selectattr('1', 'defined')) }}
 
 # ---------------------------------------------------------------------------
 # RabbitMQ
@@ -123,7 +133,7 @@ health_gate_ovn_raft_dbs:
 # Internal (do not override): health of one `cluster/status` output, bound
 # to _health_gate_ovn_raft_lines by the task using it. Server lines look like
 # "    1a2b (1a2b at tcp:10.0.0.11:6643) (self)". No backslashes in these
-# patterns (see the galera.yml note on escapes in YAML block scalars).
+# patterns (see health_gate_galera_wsrep on escapes in YAML block scalars).
 health_gate_ovn_raft_healthy: >-
   {{
     'Status: cluster member' in (_health_gate_ovn_raft_lines | map('trim'))
@@ -185,3 +195,5 @@ health_gate_command_timeout_seconds: 300
 # blocks an unattended reboot.
 health_gate_consult_hazards: true
 health_gate_ack_hazards: false
+# Internal (do not override).
+health_gate_target_hazards: "{{ hostvars[health_gate_target_host].host_hazards | default([]) }}"

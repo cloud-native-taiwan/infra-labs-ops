@@ -1,10 +1,6 @@
 ---
 # Consult machine-readable per-host hazards (host_vars/*.yml: host_hazards).
 
-- name: Read hazards for the target host
-  ansible.builtin.set_fact:
-    health_gate_target_hazards: "{{ hostvars[health_gate_target_host].host_hazards | default([]) }}"
-
 - name: Report hazards for the target host
   ansible.builtin.debug:
     msg: >-
@@ -14,8 +10,8 @@
   loop_control:
     label: "{{ item.key }}"
 
-- name: Collect blocking hazards (blocks_unattended)
-  ansible.builtin.set_fact:
+- name: Refuse unattended disruption of a host with a blocking hazard
+  vars:
     health_gate_blocking_hazards: >-
       {{
         health_gate_target_hazards
@@ -23,8 +19,6 @@
         | selectattr('blocks_unattended', 'equalto', true)
         | list
       }}
-
-- name: Refuse unattended disruption of a host with a blocking hazard
   ansible.builtin.assert:
     that:
       - (health_gate_blocking_hazards | length == 0) or (health_gate_ack_hazards | bool)

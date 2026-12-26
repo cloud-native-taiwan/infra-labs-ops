@@ -28,9 +28,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify:
-    - Reload Systemd
-    - Restart Battlemage Sriov
+  notify: Restart Battlemage Sriov
 
 - name: Enable SR-IOV restore unit
   ansible.builtin.systemd:

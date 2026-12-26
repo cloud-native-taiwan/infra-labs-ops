@@ -1,0 +1,26 @@
+---
+# Shared by reboot.yml and cluster-startup.yml. Input: silence_host (runs
+# prometheus_alertmanager), silence_id. Registers alertmanager_silence_expire.
+#
+# Load it with import_tasks: a skipped include_tasks would leave the register
+# undefined for the tasks that read it.
+#
+# Best-effort: if expiry fails, the silence lapses at its own duration.
+- name: Expire Alertmanager silence
+  ansible.builtin.shell: |
+    set -o pipefail
+    addr=$(docker exec prometheus_alertmanager \
+      sh -c "tr '\0' '\n' < /proc/1/cmdline" \
+      | sed -n 's/^--web.listen-address=//p')
+    docker exec prometheus_alertmanager amtool \
+      --alertmanager.url="http://${addr}" silence expire \
+      {{ silence_id | quote }}
+  args:
+    executable: /bin/bash
+  register: alertmanager_silence_expire
+  changed_when: true
+  failed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+  # A timeout bypasses failed_when; it must still not block.
+  ignore_errors: true  # noqa: ignore-errors
+  delegate_to: "{{ silence_host }}"

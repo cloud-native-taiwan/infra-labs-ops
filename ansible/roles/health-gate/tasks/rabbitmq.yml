@@ -34,46 +34,31 @@
   delay: "{{ health_gate_delay_seconds | int }}"
   until: _health_gate_rabbitmq_raw.rc == 0
 
-- name: Initialize RabbitMQ node state list
-  ansible.builtin.set_fact:
-    health_gate_rabbitmq_nodes: []
-
-- name: Parse RabbitMQ cluster status per node
-  ansible.builtin.set_fact:
-    # schema_ok guards against a rabbitmqctl formatter schema change: if
-    # either key vanished from the JSON output, defaulting it would make the
-    # partition check pass vacuously. Refuse instead.
-    health_gate_rabbitmq_nodes: >-
-      {%- set parsed = item.stdout | from_json -%}
-      {{
-        health_gate_rabbitmq_nodes
-        + [{
-            'node': item.item,
-            'running_count': (parsed.running_nodes | default([])) | length,
-            'partitions': parsed.partitions | default([]),
-            'schema_ok': ('running_nodes' in parsed) and ('partitions' in parsed)
-          }]
-      }}
-  loop: "{{ _health_gate_rabbitmq_raw.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-
 - name: Assert no node reports a partition and all see full membership
+  vars:
+    _health_gate_rabbitmq_status: "{{ item.stdout | from_json }}"
+    # Guards against a rabbitmqctl formatter schema change: if either key
+    # vanished from the JSON output, defaulting it would make the partition
+    # check pass vacuously. Refuse instead.
+    _health_gate_rabbitmq_schema_ok: >-
+      {{ 'running_nodes' in _health_gate_rabbitmq_status and 'partitions' in _health_gate_rabbitmq_status }}
+    _health_gate_rabbitmq_partitions: "{{ _health_gate_rabbitmq_status.partitions | default([]) }}"
+    _health_gate_rabbitmq_running: "{{ _health_gate_rabbitmq_status.running_nodes | default([]) | length }}"
   ansible.builtin.assert:
     that:
-      - item.schema_ok
-      - (item.partitions | length) == 0
-      - (item.running_count | int) == (health_gate_rabbitmq_expected_size | int)
+      - _health_gate_rabbitmq_schema_ok | bool
+      - (_health_gate_rabbitmq_partitions | length) == 0
+      - (_health_gate_rabbitmq_running | int) == (health_gate_rabbitmq_expected_size | int)
     fail_msg: >-
-      RabbitMQ node {{ item.node }} is unsafe to disrupt around:
-      schema_ok={{ item.schema_ok }} (false means rabbitmqctl's JSON output
+      RabbitMQ node {{ item.item }} is unsafe to disrupt around:
+      schema_ok={{ _health_gate_rabbitmq_schema_ok }} (false means rabbitmqctl's JSON output
       lacked running_nodes/partitions — formatter schema changed; the gate
-      refuses rather than guesses), partitions={{ item.partitions }}
-      (want none), running_nodes={{ item.running_count }}
+      refuses rather than guesses), partitions={{ _health_gate_rabbitmq_partitions }}
+      (want none), running_nodes={{ _health_gate_rabbitmq_running }}
       (want {{ health_gate_rabbitmq_expected_size }}). Each node lists
       only the peers it can reach, so a short running_nodes means a split
       or a down node. Resolve it before disrupting.
-    success_msg: "RabbitMQ {{ item.node }} partition-free at full membership."
-  loop: "{{ health_gate_rabbitmq_nodes }}"
+    success_msg: "RabbitMQ {{ item.item }} partition-free at full membership."
+  loop: "{{ _health_gate_rabbitmq_raw.results }}"
   loop_control:
-    label: "{{ item.node }}"
+    label: "{{ item.item }}"

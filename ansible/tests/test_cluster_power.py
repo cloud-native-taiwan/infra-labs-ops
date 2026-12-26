@@ -142,7 +142,7 @@ class StartupGateTests(unittest.TestCase):
 class StartupUnitTests(unittest.TestCase):
     def test_unit_names_kept_whole(self) -> None:
         variables = {**trusted(shared_vars()), **trusted(play("cluster-startup.yml")["vars"]),
-                     "cluster_power_kolla_units_raw": {"stdout_lines": [
+                     "kolla_units_raw": {"stdout_lines": [
                          "kolla-neutron_server-container.service enabled enabled",
                          "kolla-nova_compute-container.service enabled enabled",
                          "other.service enabled enabled"]}}

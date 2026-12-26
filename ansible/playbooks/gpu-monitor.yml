@@ -18,15 +18,10 @@
         mode: "0644"
         owner: root
         group: root
-      register: gpu_service_file
-
-    - name: Reload systemd
-      ansible.builtin.systemd:
-        daemon_reload: true
-      when: gpu_service_file.changed
 
     - name: Enable and start GPU temperature monitor service
       ansible.builtin.systemd:
         name: gpu-temp-monitor
         enabled: true
         state: started
+        daemon_reload: true

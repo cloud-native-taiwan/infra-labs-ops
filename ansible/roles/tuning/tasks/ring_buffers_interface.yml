@@ -1,0 +1,28 @@
+---
+# Included once per bond slave NIC; the caller sets tuning_ring_interface.
+- name: Get max RX ring buffer size
+  ansible.builtin.shell: |
+    ethtool -g {{ tuning_ring_interface }} 2>/dev/null | awk '/Pre-set maximums/{found=1} found && /RX:/{print $2; exit}'
+  register: tuning_ring_max_rx
+  changed_when: false
+
+- name: Get max TX ring buffer size
+  ansible.builtin.shell: |
+    ethtool -g {{ tuning_ring_interface }} 2>/dev/null | awk '/Pre-set maximums/{found=1} found && /TX:/{print $2; exit}'
+  register: tuning_ring_max_tx
+  changed_when: false
+
+- name: Set ring buffers to max (live)
+  ansible.builtin.command: >
+    ethtool -G {{ tuning_ring_interface }}
+    rx {{ tuning_ring_max_rx.stdout }}
+    tx {{ tuning_ring_max_tx.stdout }}
+  register: tuning_ring_set
+  when: tuning_ring_max_rx.stdout | length > 0
+  changed_when: true
+  failed_when: tuning_ring_set.rc != 0 and 'not supported' not in (tuning_ring_set.stderr | default(''))
+
+- name: Warn if ring buffer change failed
+  ansible.builtin.debug:
+    msg: "WARNING: ethtool -G {{ tuning_ring_interface }} failed: {{ tuning_ring_set.stderr }}"
+  when: tuning_ring_set is defined and tuning_ring_set.rc | default(0) != 0

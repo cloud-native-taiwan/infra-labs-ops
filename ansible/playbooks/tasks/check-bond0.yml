@@ -1,0 +1,26 @@
+---
+# Shared by reboot.yml and health-check.yml.
+- name: Check bond0 link and MTU with ip -j link show bond0
+  ansible.builtin.command:
+    argv:
+      - ip
+      - -j
+      - link
+      - show
+      - bond0
+  register: bond0_link_raw
+  changed_when: false
+  timeout: "{{ reboot_command_timeout_seconds | int }}"
+
+- name: Assert bond0 is up with expected MTU
+  ansible.builtin.assert:
+    that:
+      - _bond0.operstate == 'UP'
+      - _bond0.mtu | int == bond0_mtu | int
+    fail_msg: >-
+      bond0 on {{ inventory_hostname }} is
+      state={{ _bond0.operstate }},
+      mtu={{ _bond0.mtu }}; expected
+      UP/{{ bond0_mtu }}.
+  vars:
+    _bond0: "{{ (bond0_link_raw.stdout | from_json)[0] }}"

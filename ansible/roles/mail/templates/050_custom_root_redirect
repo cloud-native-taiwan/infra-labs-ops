@@ -1,5 +1,5 @@
 root_redirect:
   driver = redirect
-  domains = cloudnative.tw
+  domains = {{ mailname }}
   require_files = /etc/aliases
-  data = ${if eq{$local_part}{root}{infra@cloudnative.tw}{${lookup{$local_part}lsearch{/etc/aliases}}}}
+  data = ${if eq{$local_part}{root}{{ '{' ~ root_mail_alias ~ '}' }}{${lookup{$local_part}lsearch{/etc/aliases}}}}

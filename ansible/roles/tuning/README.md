@@ -137,6 +137,7 @@ ansible/roles/tuning/
     nvme.yml            # NVMe I/O scheduler + readahead
     thp.yml             # Transparent Hugepages
     ring_buffers.yml    # NIC ring buffer 最大化
+    ring_buffers_interface.yml  # 由 ring_buffers.yml 對每個 bond slave 引入
   files/
     99-nvme-ceph.rules  # NVMe udev rule（重開機持久化）
     99-thp.conf         # THP tmpfiles.d（重開機持久化）
