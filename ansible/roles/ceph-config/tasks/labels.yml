@@ -14,10 +14,6 @@
   register: _ceph_host_labels
   changed_when: false
 
-- name: Parse current Ceph host labels
-  ansible.builtin.set_fact:
-    ceph_current_orch_hosts: "{{ _ceph_host_labels.stdout | from_json }}"
-
 - name: Initialize current Ceph host label map
   ansible.builtin.set_fact:
     ceph_current_host_labels: {}
@@ -28,25 +24,7 @@
   vars:
     ceph_orch_hostname: "{{ item.hostname | default(item.host) | default(item.name) }}"
     ceph_orch_labels: "{{ item.labels | default([]) | unique | sort }}"
-  loop: "{{ ceph_current_orch_hosts }}"
-
-- name: Initialize expected Ceph host label map
-  ansible.builtin.set_fact:
-    ceph_expected_host_labels: {}
-
-- name: Build expected Ceph host label map
-  ansible.builtin.set_fact:
-    ceph_expected_host_labels: "{{ ceph_expected_host_labels | combine({item: ceph_expected_labels_for_host}) }}"
-  vars:
-    ceph_expected_labels_for_host: >-
-      {%- set ns = namespace(labels=[]) -%}
-      {%- for group_name, labels in cephadm_label_map.items() -%}
-      {%-   if group_name in groups and item in groups[group_name] -%}
-      {%-     set ns.labels = ns.labels + labels -%}
-      {%-   endif -%}
-      {%- endfor -%}
-      {{ ns.labels | unique | sort }}
-  loop: "{{ groups['ceph_cluster'] }}"
+  loop: "{{ _ceph_host_labels.stdout | from_json }}"
 
 - name: Initialize Ceph host label reconciliation list
   ansible.builtin.set_fact:
@@ -69,7 +47,14 @@
       }}
   vars:
     ceph_host_current_labels: "{{ ceph_current_host_labels.get(item, []) | sort }}"
-    ceph_host_expected_labels: "{{ ceph_expected_host_labels.get(item, []) | sort }}"
+    ceph_host_expected_labels: >-
+      {%- set ns = namespace(labels=[]) -%}
+      {%- for group_name, labels in cephadm_label_map.items() -%}
+      {%-   if group_name in groups and item in groups[group_name] -%}
+      {%-     set ns.labels = ns.labels + labels -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.labels | unique | sort }}
   loop: "{{ groups['ceph_cluster'] }}"
 
 - name: Report Ceph host label mismatches

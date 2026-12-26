@@ -81,23 +81,12 @@ class CephSchemaTests(unittest.TestCase):
     def test_desired_who_splits_into_section_mask(self) -> None:
         """Live ceph config dump exposes 'section' and 'mask' fields, not 'who'."""
         desired = self.ceph_cluster["ceph_config_desired"]
-        safe_chars = re.compile(r"^[a-zA-Z0-9._:\-]+$")
+        safe_who = re.compile(r"^[a-zA-Z0-9._:\-]+(/[a-zA-Z0-9._:\-]+)?$")
 
         for index, entry in enumerate(desired):
             who = str(entry["who"])
-            parts = who.split("/", 1)
-            section = parts[0]
-            mask = parts[1] if len(parts) > 1 else ""
             with self.subTest(index=index, who=who):
-                self.assertTrue(
-                    safe_chars.match(section),
-                    f"Section contains unsafe characters: {section}",
-                )
-                if mask:
-                    self.assertTrue(
-                        safe_chars.match(mask),
-                        f"Mask contains unsafe characters: {mask}",
-                    )
+                self.assertRegex(who, safe_who, "who must be <section> or <section>/<mask>")
                 self.assertNotIn("'", str(entry["option"]), f"Single quote in option would break json_query")
 
     def test_audit_only_required_keys(self) -> None:

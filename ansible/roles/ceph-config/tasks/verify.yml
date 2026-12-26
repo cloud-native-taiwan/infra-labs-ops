@@ -1,56 +1,22 @@
 ---
-- name: Dump live Ceph config for verification
-  ansible.builtin.command:
-    argv:
-      - cephadm
-      - shell
-      - --
-      - ceph
-      - config
-      - dump
-      - --format
-      - json
-  register: _ceph_verify_config_dump
-  changed_when: false
-  # Raw dump carries live secret values (e.g. rgw_keystone_admin_password).
-  no_log: true
-
-- name: Parse live Ceph config for verification
-  ansible.builtin.set_fact:
-    ceph_verify_live_config: "{{ _ceph_verify_config_dump.stdout | from_json }}"
-  no_log: true
+- name: Load live Ceph config
+  ansible.builtin.import_tasks: config-dump.yml
 
 - name: Assert present Ceph config entries match
   ansible.builtin.assert:
     that:
-      - ceph_verify_present_matches | length > 0
-      - (ceph_verify_present_matches[0].value | string) == (item.value | string)
+      - ceph_config_item_matches | length > 0
+      - (ceph_config_item_matches[0].value | string) == (item.value | string)
     fail_msg: >-
       Expected {{ item.who }} / {{ item.option }} to be {{ item.value }},
-      got {{ ceph_verify_present_matches[0].value if (ceph_verify_present_matches | length) > 0 else '__missing__' }}
-  vars:
-    _section: "{{ item.who.split('/')[0] }}"
-    _mask: "{{ item.who.split('/')[1] | default('') }}"
-    ceph_verify_present_matches: >-
-      {{
-        ceph_verify_live_config
-        | community.general.json_query("[?section=='" ~ _section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ _mask ~ "']")
-      }}
+      got {{ ceph_config_item_matches[0].value if (ceph_config_item_matches | length) > 0 else '__missing__' }}
   loop: "{{ ceph_config_desired | selectattr('state', 'equalto', 'present') | list }}"
 
 - name: Assert absent Ceph config entries are gone
   ansible.builtin.assert:
     that:
-      - ceph_verify_absent_matches | length == 0
+      - ceph_config_item_matches | length == 0
     fail_msg: "Expected {{ item.who }} / {{ item.option }} to be absent"
-  vars:
-    _section: "{{ item.who.split('/')[0] }}"
-    _mask: "{{ item.who.split('/')[1] | default('') }}"
-    ceph_verify_absent_matches: >-
-      {{
-        ceph_verify_live_config
-        | community.general.json_query("[?section=='" ~ _section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ _mask ~ "']")
-      }}
   loop: "{{ ceph_config_desired | selectattr('state', 'equalto', 'absent') | list }}"
 
 - name: Check Ceph cluster health
@@ -99,7 +65,7 @@
   vars:
     ceph_verify_autotune_ratio: >-
       {{
-        ceph_verify_live_config
+        ceph_live_config
         | community.general.json_query("[?section=='mgr' && name=='mgr/cephadm/autotune_memory_target_ratio']")
       }}
 
@@ -112,7 +78,7 @@
   vars:
     ceph_verify_osd_autotune: >-
       {{
-        ceph_verify_live_config
+        ceph_live_config
         | community.general.json_query("[?section=='osd' && name=='osd_memory_target_autotune' && mask=='']")
       }}
 
@@ -124,7 +90,7 @@
   vars:
     ceph_per_osd_memory_targets: >-
       {{
-        ceph_verify_live_config
+        ceph_live_config
         | community.general.json_query("[?name=='osd_memory_target' && section!='osd']")
       }}
   when: ceph_per_osd_memory_targets | length > 0

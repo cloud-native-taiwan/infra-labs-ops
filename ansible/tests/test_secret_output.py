@@ -6,26 +6,44 @@ from pathlib import Path
 from conftest import iter_tasks, load_yaml
 
 ROLES_DIR = Path(__file__).resolve().parents[1] / "roles"
-RAW_DUMP_VARS = ("_ceph_verify_config_dump", "ceph_verify_live_config")
+RAW_DUMP_VARS = ("_ceph_config_dump", "ceph_live_config")
+COMMAND_MODULES = ("ansible.builtin.command", "ansible.builtin.shell", "ansible.builtin.raw")
+
+
+def ceph_tasks(name: str) -> list[dict]:
+    return list(iter_tasks(load_yaml(ROLES_DIR / "ceph-config/tasks" / name)))
+
+
+def raw_dump_carriers(tasks: list[dict]) -> list[dict]:
+    """set_fact echoes its value under -v; loop items and `register` do too."""
+    return [
+        t for t in tasks
+        if any(
+            name in str([t.get("ansible.builtin.set_fact"), t.get("loop")])
+            for name in RAW_DUMP_VARS
+        )
+    ]
 
 
 class SecretOutputTests(unittest.TestCase):
     def test_ceph_verify_hides_raw_config_dump(self) -> None:
-        tasks = list(iter_tasks(load_yaml(ROLES_DIR / "ceph-config/tasks/verify.yml")))
+        shared = ceph_tasks("config-dump.yml")
         dumps = [
-            t for t in tasks
+            t for t in shared
             if t.get("ansible.builtin.command", {}).get("argv", [])[-4:-2] == ["config", "dump"]
         ]
-        # set_fact echoes its value under -v; loop items and `register` do too.
-        carriers = [
-            t for t in tasks
-            if any(
-                name in str([t.get("ansible.builtin.set_fact"), t.get("loop")])
-                for name in RAW_DUMP_VARS
-            )
-        ]
+        carriers = raw_dump_carriers(shared)
         self.assertTrue(dumps)
         self.assertTrue(carriers)
+        for name in ("audit.yml", "apply.yml", "verify.yml"):
+            tasks = ceph_tasks(name)
+            carriers += raw_dump_carriers(tasks)
+            with self.subTest(file=name):
+                self.assertIn(
+                    "config-dump.yml", [t.get("ansible.builtin.import_tasks") for t in tasks]
+                )
+                commands = [t[m] for t in tasks for m in COMMAND_MODULES if m in t]
+                self.assertNotIn("dump", str(commands), "must use config-dump.yml")
         for task in dumps + carriers:
             with self.subTest(task=task["name"]):
                 self.assertIs(task.get("no_log"), True)

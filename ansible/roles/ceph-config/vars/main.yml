@@ -1,0 +1,10 @@
+---
+# Evaluated per loop `item` (a ceph_config_desired / ceph_config_audit_only
+# entry): the live dump has separate section and mask fields, not `who`.
+ceph_config_item_section: "{{ item.who.split('/')[0] }}"
+ceph_config_item_mask: "{{ item.who.split('/')[1] | default('') }}"
+ceph_config_item_matches: >-
+  {{
+    ceph_live_config
+    | community.general.json_query("[?section=='" ~ ceph_config_item_section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ ceph_config_item_mask ~ "']")
+  }}

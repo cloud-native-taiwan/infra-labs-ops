@@ -28,5 +28,5 @@
 
 - name: Install cephadm from upstream apt repository
   ansible.builtin.apt:
-    name: "{{ cephadm_packages }}"
+    name: "cephadm={{ cephadm_version }}*"
     state: present

@@ -1,27 +1,6 @@
 ---
-- name: Dump live Ceph config
-  ansible.builtin.command:
-    argv:
-      - cephadm
-      - shell
-      - --
-      - ceph
-      - config
-      - dump
-      - --format
-      - json
-  register: _ceph_config_dump
-  changed_when: false
-  # The dump contains live secret values (e.g. rgw_keystone_admin_password);
-  # never echo it to stdout/CI logs. Values are redacted before any display.
-  no_log: true
-
-- name: Parse live Ceph config
-  ansible.builtin.set_fact:
-    ceph_live_config: "{{ _ceph_config_dump.stdout | from_json }}"
-  # The parsed fact still carries raw secret values; keep it out of verbose
-  # callback output (-v dumps ansible_facts).
-  no_log: true
+- name: Load live Ceph config
+  ansible.builtin.import_tasks: config-dump.yml
 
 - name: Initialize present mismatch list
   ansible.builtin.set_fact:
@@ -42,18 +21,11 @@
           ]
       }}
   vars:
-    _section: "{{ item.who.split('/')[0] }}"
-    _mask: "{{ item.who.split('/')[1] | default('') }}"
-    ceph_present_matches: >-
-      {{
-        ceph_live_config
-        | community.general.json_query("[?section=='" ~ _section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ _mask ~ "']")
-      }}
-    ceph_present_actual: "{{ ceph_present_matches[0].value if (ceph_present_matches | length) > 0 else '__missing__' }}"
+    ceph_present_actual: "{{ ceph_config_item_matches[0].value if (ceph_config_item_matches | length) > 0 else '__missing__' }}"
   loop: "{{ ceph_config_desired | selectattr('state', 'equalto', 'present') | list }}"
   loop_control:
     label: "{{ item.who }}/{{ item.option }}"
-  when: (ceph_present_matches | length == 0) or ((ceph_present_actual | string) != (item.value | string))
+  when: (ceph_config_item_matches | length == 0) or ((ceph_present_actual | string) != (item.value | string))
 
 - name: Initialize absent violation list
   ansible.builtin.set_fact:
@@ -68,22 +40,14 @@
             {
               'who': item.who,
               'option': item.option,
-              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_absent_matches[0].value)
+              'actual': ('<redacted>' if item.option is search(ceph_config_secret_option_pattern) else ceph_config_item_matches[0].value)
             }
           ]
-      }}
-  vars:
-    _section: "{{ item.who.split('/')[0] }}"
-    _mask: "{{ item.who.split('/')[1] | default('') }}"
-    ceph_absent_matches: >-
-      {{
-        ceph_live_config
-        | community.general.json_query("[?section=='" ~ _section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ _mask ~ "']")
       }}
   loop: "{{ ceph_config_desired | selectattr('state', 'equalto', 'absent') | list }}"
   loop_control:
     label: "{{ item.who }}/{{ item.option }}"
-  when: ceph_absent_matches | length > 0
+  when: ceph_config_item_matches | length > 0
 
 - name: Initialize audit-only report
   ansible.builtin.set_fact:
@@ -104,17 +68,10 @@
           ]
       }}
   vars:
-    _section: "{{ item.who.split('/')[0] }}"
-    _mask: "{{ item.who.split('/')[1] | default('') }}"
-    ceph_audit_matches: >-
-      {{
-        ceph_live_config
-        | community.general.json_query("[?section=='" ~ _section ~ "' && name=='" ~ item.option ~ "' && mask=='" ~ _mask ~ "']")
-      }}
-    _audit_raw: "{{ ceph_audit_matches[0].value if (ceph_audit_matches | length) > 0 else '__absent__' }}"
+    _audit_raw: "{{ ceph_config_item_matches[0].value if (ceph_config_item_matches | length) > 0 else '__absent__' }}"
     ceph_audit_current: >-
       {{ '<redacted>'
-         if (item.option is search(ceph_config_secret_option_pattern) and (ceph_audit_matches | length) > 0)
+         if (item.option is search(ceph_config_secret_option_pattern) and (ceph_config_item_matches | length) > 0)
          else _audit_raw }}
   loop: "{{ ceph_config_audit_only }}"
   loop_control:

@@ -69,6 +69,8 @@ ansible/roles/ceph-config/
     audit.yml            # config dump + drift detection
     apply.yml            # snapshot + set/rm config entries
     verify.yml           # assert live state matches desired
+    config-dump.yml      # no_log live config dump, imported by the three above
     labels.yml           # inventory-derived label reconciliation
     specs.yml            # cephadm service spec application
+  vars/main.yml          # live-dump lookup by section/mask, shared by audit and verify
 ```
