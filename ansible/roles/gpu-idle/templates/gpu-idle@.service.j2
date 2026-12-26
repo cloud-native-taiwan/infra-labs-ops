@@ -1,10 +1,12 @@
 [Unit]
 Description=Keep idle GPU %i in its low-power state
 Requires=docker.service
-After=docker.service
+After=docker.service kolla-nova_libvirt-container.service
+# Stops with libvirt and, through WantedBy, starts with it again, so the hook is rechecked.
+PartOf=kolla-nova_libvirt-container.service
 
 [Service]
-# Skips quietly, without failing, while a Nova guest owns the card.
+# Skips quietly while a Nova guest owns the card; fails and retries without a live hook.
 ExecCondition=/usr/local/sbin/gpu-idle-vm free %i
 # A guest that is only rebooting takes the card back within this delay.
 ExecStartPre=-/bin/sleep 30
@@ -16,4 +18,4 @@ Restart=on-failure
 RestartSec=30
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target kolla-nova_libvirt-container.service

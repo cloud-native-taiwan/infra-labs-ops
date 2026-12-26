@@ -16,6 +16,7 @@ An NVIDIA GPU bound to `vfio-pci` with no guest never reaches P8, because only t
 - `gpu-idle@<pci address>.service` runs a holder: a 1 vCPU / 2 GB VM without a network that only loads the NVIDIA driver. It is not a Nova instance, so Nova sees the card as free.
 - libvirt calls the `qemu` hook before a guest starts (`prepare`). The hook stops the holder of each card the guest asks for and marks the card as claimed. If a card is not free in time, the guest start fails.
 - After the guest is gone (`release`), the hook removes the claim and starts the holder again, with a 30 second delay so a hard reboot does not hand the card back and forth.
+- Holders stop and start with `nova_libvirt`. Without a live hook a holder does not start; it retries every 30 seconds, so a missing hook costs power, not guest starts.
 - QEMU runs from the `nova-libvirt` Kolla image. Do not install QEMU on the host: it can change the group of `/dev/kvm`, which `nova_libvirt` relies on.
 
 ## Deploy

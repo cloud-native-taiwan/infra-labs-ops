@@ -58,10 +58,9 @@
 
 # Only after the build: the script names the new image.
 - name: Install holder script
-  ansible.builtin.copy:
-    src: "{{ gpu_idle_dir }}/gpu-idle-vm"
+  ansible.builtin.template:
+    src: gpu-idle-vm.j2
     dest: /usr/local/sbin/gpu-idle-vm
-    remote_src: true
     owner: root
     group: root
     mode: "0755"

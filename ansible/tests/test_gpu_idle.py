@@ -2,6 +2,8 @@
 
 import importlib.machinery
 import importlib.util
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -57,6 +59,70 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.run_hook("started", "begin", domain("81")), (0, []))
         self.assertEqual(self.run_hook("prepare", "begin", domain()), (0, []))
         self.assertEqual(self.run_hook("reconnect", "begin", ""), (0, []))
+
+
+class HolderGateTests(unittest.TestCase):
+    """`gpu-idle-vm free` decides whether systemd starts, skips (1) or retries (255) a holder."""
+
+    ADDRESS = "0000:81:00.0"
+    STUBS = {
+        "docker": '[ "$1" = inspect ] || exit "$HOOK_RC"',
+        "date": "echo 2",
+        "stat": "echo 1",
+        "find": 'printf "%s" "$HOLDER"',
+        "readlink": '[ -n "$GROUP" ] && echo "/groups/$GROUP"',
+    }
+
+    def free(self, *, claimed: bool = False, hook_rc: int = 0, holder: str = "", group: str = "26") -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            for name, body in self.STUBS.items():
+                stub = root / "bin" / name
+                stub.write_text(f"#!/bin/bash\n{body}\n")
+                stub.chmod(0o755)
+            run_dir = root / "run"
+            run_dir.mkdir()
+            if claimed:
+                (run_dir / f"{self.ADDRESS}.claimed").write_text("instance-1")
+            templar = Templar(
+                loader=DataLoader(),
+                variables={
+                    "gpu_idle_dir": tmp,
+                    "gpu_idle_qemu_image": "image",
+                    "gpu_idle_disk": "disk",
+                    "gpu_idle_reset_method": "",
+                },
+            )
+            text = templar.template(trust_as_template((ROLE_DIR / "templates/gpu-idle-vm.j2").read_text()))
+            script = root / "gpu-idle-vm"
+            script.write_text(text.replace("/run/gpu-idle", str(run_dir)))
+            script.chmod(0o755)
+            env = {
+                "PATH": f"{root}/bin:/usr/bin:/bin",
+                "HOOK_RC": str(hook_rc),
+                "HOLDER": holder,
+                "GROUP": group,
+            }
+            return subprocess.run([script, "free", self.ADDRESS], env=env, check=False).returncode
+
+    def test_free_card_with_a_live_hook_starts(self):
+        self.assertEqual(self.free(), 0)
+
+    def test_claimed_card_is_skipped_until_it_is_reclaimed(self):
+        self.assertEqual(self.free(claimed=True, hook_rc=1), 1)
+
+    def test_anything_uncertain_is_retried_and_never_started(self):
+        for case in ({"hook_rc": 1}, {"holder": "/proc/1/fd/3"}, {"group": ""}):
+            with self.subTest(case):
+                self.assertEqual(self.free(**case), 255)
+
+    def test_holders_stop_and_start_with_libvirt(self):
+        unit = (ROLE_DIR / "templates/gpu-idle@.service.j2").read_text()
+        libvirt = "kolla-nova_libvirt-container.service"
+        for setting in ("After", "PartOf", "WantedBy"):
+            line = next(line for line in unit.splitlines() if line.startswith(f"{setting}="))
+            self.assertIn(libvirt, line)
 
 
 class RoleTests(unittest.TestCase):

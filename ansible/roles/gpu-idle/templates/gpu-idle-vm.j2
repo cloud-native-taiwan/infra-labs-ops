@@ -20,12 +20,15 @@ claim="/run/gpu-idle/${addr}.claimed"
 lock="/run/gpu-idle/${addr}.lock"
 mkdir -p /run/gpu-idle
 
-vfio_group() { basename "$(readlink -e "$device/iommu_group")"; }
+vfio_group() {
+  local path
+  path=$(readlink -e "$device/iommu_group") && basename "$path"
+}
 
-# True when no process has the card's VFIO group open.
+# True when no process has the card's VFIO group open; an unknown group is not free.
 is_free() {
   local group holders
-  group=$(vfio_group)
+  group=$(vfio_group) || return 1
   # find exits non-zero when a process ends mid-scan; only its output matters.
   holders=$(find /proc/[0-9]*/fd -lname "/dev/vfio/${group}" -print -quit 2>/dev/null || true)
   [ -z "$holders" ]
@@ -58,6 +61,8 @@ case "$cmd" in
   # libvirtd only picks up a hook that exists when it starts.
   hook-live)
     docker exec nova_libvirt test -x /etc/libvirt/hooks/qemu
+    # The same way the hook reaches this script.
+    docker exec nova_libvirt nsenter -t 1 -m test -x /usr/local/sbin/gpu-idle-vm
     started=$(docker inspect -f '{% raw %}{{.State.StartedAt}}{% endraw %}' nova_libvirt)
     [ "$(date -d "$started" +%s)" -gt "$(stat -c %Y "$DIR/hook-installed")" ]
     ;;
@@ -65,7 +70,8 @@ case "$cmd" in
     exec 9> "$lock"
     flock 9
     # Checked again here because ExecStartPre waits after ExecCondition ran.
-    if [ -e "$claim" ] || ! is_free; then exit 0; fi
+    if [ -e "$claim" ]; then exit 0; fi
+    is_free
     prepare_card
     docker run -d --rm --name "$name" --network none \
       --ulimit memlock=-1:-1 --device /dev/kvm --device /dev/vfio/vfio \
@@ -85,9 +91,9 @@ case "$cmd" in
     docker rm -f "$name" > /dev/null 2>&1 || true
     ;;
   free)
-    # 255 makes ExecCondition fail the unit instead of skipping it.
-    [ -e "$device" ] || exit 255
-    [ ! -e "$claim" ] && is_free
+    # 1 makes ExecCondition skip the unit until reclaim; 255 fails it, so systemd retries.
+    [ ! -e "$claim" ] || exit 1
+    "$0" hook-live && is_free || exit 255
     ;;
   # Called by the libvirt hook before a guest takes the card; non-zero aborts that start.
   yield)

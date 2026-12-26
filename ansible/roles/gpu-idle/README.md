@@ -16,6 +16,7 @@ NVIDIA GPU 綁在 `vfio-pci` 且沒有 guest 使用時不會進入 P8，因為�
 - `gpu-idle@<PCI address>.service` 執行一個 holder：1 vCPU / 2 GB、沒有網路的 VM，只負責載入 NVIDIA driver。它不是 Nova instance，所以 Nova 會認為顯卡是空閒的。
 - guest 啟動前（`prepare`），libvirt 會呼叫 `qemu` hook。hook 會停止該 guest 所需顯卡的 holder，並標記顯卡已被占用。若顯卡沒有及時釋放，guest 會啟動失敗。
 - guest 結束後（`release`），hook 會移除標記並重新啟動 holder；中間延遲 30 秒，避免 hard reboot 時顯卡來回切換。
+- holder 會隨 `nova_libvirt` 一起停止與啟動。libvirt 沒有載入 hook 時 holder 不會啟動，而是每 30 秒重試一次；因此缺少 hook 只會增加耗電，不會讓 guest 啟動失敗。
 - QEMU 來自 Kolla 的 `nova-libvirt` image。不要在 host 上安裝 QEMU：可能會改變 `/dev/kvm` 的 group，而 `nova_libvirt` 依賴它。
 
 ## 部署
