@@ -15,7 +15,7 @@ PrivateTmp=true
 # the rabbitmq + ovn_sb_db containers) emit the RabbitMQ view and the chassis
 # set-difference. An unset container var means "skip -- not applicable here".
 Environment=CPA_NODE={{ inventory_hostname }}
-Environment=CPA_OUTPUT_FILE={{ cpa_output_file }}
+Environment=CPA_OUTPUT_FILE={{ cpa_textfile_dir }}/control-plane-landmines.prom
 Environment=CPA_EXPECTED_CHASSIS={{ groups[cpa_chassis_group] | join(',') }}
 Environment=CPA_RABBITMQ_EXPECTED_SIZE={{ groups[cpa_controller_group] | length }}
 Environment=CPA_OVN_CONTROLLER_CONTAINER={{ cpa_ovn_controller_container }}

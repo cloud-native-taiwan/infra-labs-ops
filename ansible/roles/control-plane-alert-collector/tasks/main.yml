@@ -40,7 +40,6 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Reload systemd
 
 - name: Deploy collector systemd timer
   ansible.builtin.template:
@@ -49,13 +48,10 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Reload systemd
-
-- name: Reload systemd before enabling the timer
-  ansible.builtin.meta: flush_handlers
 
 - name: Enable and start the collector timer
   ansible.builtin.systemd:
+    daemon_reload: true
     name: control-plane-alert-collector.timer
     enabled: true
     state: started

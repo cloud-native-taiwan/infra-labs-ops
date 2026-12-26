@@ -248,7 +248,6 @@ class CollectorRoleStructureTests(unittest.TestCase):
         for rel in (
             "defaults/main.yml",
             "tasks/main.yml",
-            "handlers/main.yml",
             "templates/control-plane-alert-collector.service.j2",
             "templates/control-plane-alert-collector.timer.j2",
             "files/control_plane_alert_collector.py",
@@ -291,3 +290,9 @@ class CollectorRoleStructureTests(unittest.TestCase):
         text = (ROLE_DIR / "tasks/main.yml").read_text()
         self.assertIn("--check", text, "must self-test the script before scheduling")
         self.assertIn("control-plane-alert-collector.timer", text)
+
+    def test_systemd_is_reloaded_when_enabling_timer(self) -> None:
+        tasks = load_yaml(ROLE_DIR / "tasks/main.yml")
+        (enable,) = [t for t in tasks if "ansible.builtin.systemd" in t]
+        self.assertIs(enable["ansible.builtin.systemd"]["daemon_reload"], True)
+        self.assertIs(enable, tasks[-1], "must run after the unit files are deployed")

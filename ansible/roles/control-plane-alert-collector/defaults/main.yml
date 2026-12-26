@@ -10,7 +10,6 @@
 # kolla/globals.yml (prometheus_node_exporter_cmdline_extras). Keep the two in
 # sync -- a mismatch means the gauges are written but never scraped.
 cpa_textfile_dir: /var/lib/node_exporter/textfile_collector
-cpa_output_file: "{{ cpa_textfile_dir }}/control-plane-landmines.prom"
 
 # Where the collector script lives on the host (cf. cert-renewal convention).
 cpa_script_dir: /opt/infra-labs-tools/control-plane-alert-collector
