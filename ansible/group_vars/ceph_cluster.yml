@@ -22,6 +22,8 @@ ceph_config_desired:
   - { who: mgr, option: mgr/devicehealth/enable_monitoring, state: present, value: "true", reason: "Keep device health monitoring enabled" }
   - { who: mgr, option: mgr/prometheus/exclude_perf_counters, state: present, value: "true", reason: "Reduce mgr overhead on hyperconverged nodes" }
   - { who: mgr, option: mgr/orchestrator/orchestrator, state: present, value: "cephadm", reason: "Keep cephadm as orchestrator" }
+  - { who: mgr, option: mgr_map_cache_enabled, state: present, value: "false", reason: "Ceph 21.2.0 MgrMapCache leaks every get('pg_dump')/get('pg_stats') result (~6 MB per call, ~2 GB/h active-mgr RSS; tracker 81794, backport 82489). Fixed in 21.2.1 (ceph PR 73338). Cache only helps 500+ OSD clusters, so this can stay off; remove it only once every mgr runs 21.2.1 or later." }
+  - { who: mgr, option: mgr/prometheus/scrape_interval, state: present, value: "60.000000", reason: "Match the kolla Prometheus scrape interval (60s); the default 15s collected 3 of 4 times for nothing. Written as 60.000000 for the audit's string compare." }
   - { who: mgr, option: mgr/cephadm/autotune_memory_target_ratio, state: present, value: "0.100000", reason: "HCI-safe autotune ratio; 0.1 gives ~4-12 GiB/OSD on 251-472 GB nodes. Written as 0.100000 because the audit string-compares and Ceph stores floats that way." }
   - { who: "global/host:openstack06", option: mgr/cephadm/autotune_memory_target_ratio, state: absent, reason: "Host-masked mgr module option is ignored by cephadm (live 2026-11-09: openstack06 still autotuned at the 0.1 ratio to ~1.5 GiB/OSD). openstack06 uses an explicit target + _no_autotune_memory label instead." }
 
@@ -41,6 +43,8 @@ ceph_config_desired:
   # --- BlueStore write throttling ---
   - { who: osd, option: bluestore_throttle_bytes, state: present, value: "268435456", reason: "Raise in-flight BlueStore throttle to 256 MiB; fio improved random and sequential write throughput without read regression" }
   - { who: osd, option: bluestore_throttle_deferred_bytes, state: present, value: "268435456", reason: "Match deferred write throttle to 256 MiB to reduce write tail-latency spikes on RBD-backed OpenStack volumes" }
+  - { who: osd, option: bluestore_slow_ops_warn_lifetime, state: present, value: "3600", reason: "1h BLUESTORE_SLOW_OP_ALERT window instead of the 24h default so a single stall doesn't hold HEALTH_WARN all day; repeated stalls still re-raise it. Prompted by osd.3 (M.2 PM983 at its thermal limit) stalling ~6s on 2026-11-29 and 2026-12-02. History stays in the OSD journal ('slow operation observed')." }
+  - { who: osd.3, option: bluestore_slow_ops_warn_lifetime, state: absent, reason: "Superseded by the cluster-wide osd entry above" }
   - { who: osd, option: bluestore_throttle_cost_per_io_ssd, state: present, value: "0", reason: "Drop fixed per-IO throttle accounting on SSD/NVMe (default 4000 bytes); fio 2026-05-08 measured +9% randwrite and +12% seqwrite on RBD-backed Cinder volume with -8% to -15% write p99 latency. Read workloads neutral (within noise)." }
 
   # --- OSD client request scheduling ---
