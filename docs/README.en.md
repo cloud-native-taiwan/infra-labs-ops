@@ -40,7 +40,7 @@ Every sub-component has its own README with a quickstart and hands-on commands:
 | `tools/account_automation/` | OpenStack account lifecycle automation | [README.md](../tools/account_automation/README.md) / [README.en.md](../tools/account_automation/README.en.md) |
 | `ansible/roles/control-plane-alert-collector/` | Control-plane landmine alert collector (RabbitMQ partition / OVN chassis) | [README.md](../ansible/roles/control-plane-alert-collector/README.md) / [README.en.md](../ansible/roles/control-plane-alert-collector/README.en.md) |
 
-Ansible roles without a dedicated README (`base`, `bbr`, `ceph-bootstrap`, `grub`, `kvm`, `mail`, `network`, `openstack05_battlemage`, `swap`) are documented through their `roles/<name>/tasks/main.yml` and the corresponding sections of the root README.
+Ansible roles without a dedicated README (`base`, `bbr`, `ceph-bootstrap`, `grub`, `kvm`, `mail`, `mxgpu`, `network`, `openstack05_battlemage`, `swap`) are documented through their `roles/<name>/tasks/main.yml` and the corresponding sections of the root README.
 
 ## By Purpose
 
@@ -51,6 +51,7 @@ Field notes for things that have actually happened, useful when they happen agai
 - [`ovn-floating-ip-runbook.md`](ovn-floating-ip-runbook.md) -- Detect and recover from OVN floating IP drift.
 - [`runbooks/control-plane-alerts.md`](runbooks/control-plane-alerts.md) -- Deploy, soak, and promote-to-paging the control-plane service alerts (Galera/RabbitMQ/OVN/container liveness), plus the health-gate mapping.
 - [`runbooks/cluster-power.md`](runbooks/cluster-power.md) -- Gracefully power off the whole cluster (e.g. for a switch replacement) and cold-start it, with `cluster-shutdown.yml` / `cluster-startup.yml`.
+- [`runbooks/v710-mxgpu.md`](runbooks/v710-mxgpu.md) -- Share the Radeon PRO V710 in openstack04 through AMD MxGPU: setup, changing the number of VFs, Nova, and rollback.
 - [`runbooks/cinder-cluster-name.md`](runbooks/cinder-cluster-name.md) -- Join the two cinder-volume hosts into an active-active cluster (`cinder_cluster_name`): pre-flight, rollout, verification, and rollback.
 - [`openstack04-numa-oom.md`](openstack04-numa-oom.md) -- Investigation log for the openstack04 NUMA OOM incident.
 - [`neutron-kolla-custom-image-guide.md`](neutron-kolla-custom-image-guide.md) -- Build and deploy a custom Neutron container image.

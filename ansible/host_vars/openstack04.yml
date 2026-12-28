@@ -9,14 +9,18 @@ grub_blacklist_nouveau: true
 # Tesla T10 (nova alias TeslaT10): bound to vfio-pci for passthrough; low idle power needs gpu_idle_devices.
 grub_vfio_pci_ids:
   - "10de:1e37"
-# Idle holder VMs, see roles/gpu-idle.
+# Idle holder VM, see roles/gpu-idle. Only the T10 in slot 2: slot 3 has the
+# Radeon PRO V710, see docs/runbooks/v710-mxgpu.md.
 gpu_idle_devices:
   - "0000:81:00.0"
-  - "0000:c4:00.0"
+# V710 VFs at boot. Change it live with amd-smi, see docs/runbooks/v710-mxgpu.md.
+mxgpu_vf_num: 1
 grub_iommu_enable: true
 grub_cmdline_linux:
   - zswap.enabled=1
   - zswap.max_pool_percent=25
+  # Keep amdgpu off the V710 so AMD's gim driver can claim the PF.
+  - modprobe.blacklist=amdgpu
 host_sysctl_config:
   vm.min_free_kbytes: 1310720
 grub_cmdline_linux_default:

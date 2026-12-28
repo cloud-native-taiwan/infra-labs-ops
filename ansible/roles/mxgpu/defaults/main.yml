@@ -1,0 +1,9 @@
+---
+# https://github.com/amd/MxGPU-Virtualization/releases
+# On a version bump, compare files/dkms-gim.conf with the package's dkms.conf:
+# it replaces AMD's whole build command. Drop it once issue 11 is fixed.
+mxgpu_gim_version: 9.4.0.K
+mxgpu_gim_sha256: ebaaa4935f93282c5bf8ecf04a2eb53e3db53d63fe5528e4560640774eebc654
+
+# VFs per GPU (V710: 1 to 12). 0 installs the driver without loading it at boot.
+mxgpu_vf_num: 0

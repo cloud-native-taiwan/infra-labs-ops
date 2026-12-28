@@ -1,0 +1,8 @@
+---
+# AMD MxGPU (SR-IOV) host driver for the Radeon PRO V710.
+# See docs/runbooks/v710-mxgpu.md before setting mxgpu_vf_num.
+- name: Install AMD MxGPU host driver
+  hosts: openstack04
+  become: true
+  roles:
+    - mxgpu

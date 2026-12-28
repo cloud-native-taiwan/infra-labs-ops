@@ -1,0 +1,77 @@
+---
+# The package only depends on autoconf, cmake and dkms, but its postinst also
+# compiles the AMD SMI tool with g++.
+- name: Install GIM build prerequisites
+  ansible.builtin.apt:
+    name:
+      - autoconf
+      - automake
+      - build-essential
+      - cmake
+      - dkms
+      - linux-headers-amd64
+    state: present
+    install_recommends: false
+
+# Before the package: installing it already builds the module.
+- name: Point the GIM DKMS build at Debian's split kernel headers
+  ansible.builtin.copy:
+    src: dkms-gim.conf
+    dest: /etc/dkms/gim.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Download GIM driver package
+  ansible.builtin.get_url:
+    url: "https://github.com/amd/MxGPU-Virtualization/releases/download/{{ mxgpu_gim_version }}/gim-dkms_{{ mxgpu_gim_version }}_all.deb"
+    dest: "/var/cache/apt/archives/gim-dkms_{{ mxgpu_gim_version }}_all.deb"
+    checksum: "sha256:{{ mxgpu_gim_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install GIM driver
+  ansible.builtin.apt:
+    deb: "/var/cache/apt/archives/gim-dkms_{{ mxgpu_gim_version }}_all.deb"
+    state: present
+
+# After a failed module build the package stays half-configured, and the task
+# above then reports ok on a rerun. This retries the build, or fails again.
+- name: Read GIM package state
+  ansible.builtin.command: dpkg-query -W -f ${db:Status-Status} gim-dkms
+  register: mxgpu_package_state
+  changed_when: false
+  check_mode: false
+
+- name: Finish a GIM install that failed earlier
+  ansible.builtin.command: dpkg --configure gim-dkms
+  changed_when: true
+  when: mxgpu_package_state.stdout != 'installed'
+
+# gim has no PCI aliases, so nothing loads it unless modules-load.d asks.
+- name: Load GIM with the requested VF count at boot
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    # The V710's VFs only exist while gim is loaded with this option.
+    - dest: /etc/modprobe.d/gim.conf
+      content: "options gim vf_num={{ mxgpu_vf_num }}\n"
+    - dest: /etc/modules-load.d/gim.conf
+      content: "gim\n"
+  loop_control:
+    label: "{{ item.dest }}"
+  when: mxgpu_vf_num | int > 0
+
+- name: Do not load GIM at boot without a VF count
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/modprobe.d/gim.conf
+    - /etc/modules-load.d/gim.conf
+  when: mxgpu_vf_num | int <= 0
