@@ -17,6 +17,11 @@ deploy host via systemd timers:
 - Weekly full backup (Sunday 02:00).
 - Daily incremental backup (Monday through Saturday 02:00).
 
+Updated 2026-12-28: backups are taken on and stored on openstack04
+(`mariadb_backup_host`), because openstack01's root disk was filling up. After
+each successful full backup, only the newest 4 full backups and their
+incrementals are kept.
+
 ## Alternatives considered
 
 - **`docker exec mariabackup` on a controller** — rejected; it targeted the

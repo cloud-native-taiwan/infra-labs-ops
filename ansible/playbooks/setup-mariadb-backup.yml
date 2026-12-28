@@ -11,8 +11,9 @@
 # The units run kolla-ansible as the deploy user (whose SSH key the fleet
 # trusts) from the same venv and vault password file as cert renewal.
 #
-# Backups are stored in the mariadb_backup Docker volume on the
-# first controller node.
+# Backups are stored in the mariadb_backup Docker volume on openstack04
+# (mariadb_backup_host in kolla/globals.yml). After each full backup, chains
+# older than the newest mariadb_backup_keep_fulls full backups are deleted.
 #
 # Before ADR-0020 the same units were installed on the first controller
 # (commit 978632a). The first play removes those stale copies; it can be
@@ -50,12 +51,29 @@
       ansible.builtin.systemd:
         daemon_reload: true
 
+- name: Install the backup retention script on the backup host
+  hosts: openstack04
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Install mariadb-backup-prune
+      ansible.builtin.copy:
+        src: mariadb-backup-prune.sh
+        dest: /usr/local/sbin/mariadb-backup-prune
+        owner: root
+        group: root
+        mode: "0755"
+
 - name: Setup MariaDB backup scheduling
   hosts: deploy_host
   become: true
   vars:
     kolla_inventory: /etc/kolla/multinode
     kolla_config_dir: /etc/kolla
+    # Same host as mariadb_backup_host in kolla/globals.yml.
+    mariadb_backup_host: openstack04
+    mariadb_backup_keep_fulls: 4
 
   # Each unit records its success via ExecStartPost (deploy-host-alerts.rules).
   roles:

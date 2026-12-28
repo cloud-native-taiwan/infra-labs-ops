@@ -11,6 +11,8 @@ Environment=PATH={{ kolla_ansible_venv }}/bin:/usr/local/sbin:/usr/local/bin:/us
 Environment=VIRTUAL_ENV={{ kolla_ansible_venv }}
 Environment=KOLLA_CONFIG_PATH={{ kolla_config_dir }}
 ExecStart={{ kolla_ansible_venv }}/bin/kolla-ansible mariadb-backup -i {{ kolla_inventory }} --vault-password-file {{ kolla_vault_password_file }}
+# Retention. Runs only if the backup succeeded; if it fails, so does the unit.
+ExecStart=/usr/bin/ssh -o BatchMode=yes debian@{{ mariadb_backup_host }} sudo /usr/local/sbin/mariadb-backup-prune /var/lib/docker/volumes/mariadb_backup/_data {{ mariadb_backup_keep_fulls }}
 # Runs only if ExecStart succeeded. `+` runs it as root despite User=, so the
 # deploy user needs no write access to the textfile directory.
 ExecStartPost=+/usr/local/sbin/deploy-host-task-success mariadb_backup_full

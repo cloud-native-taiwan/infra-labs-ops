@@ -276,7 +276,7 @@ cd ansible
 ansible-playbook playbooks/setup-mariadb-backup.yml
 ```
 
-在 deploy host 上建立 systemd timer：每週日凌晨 2:00 完整備份、週一至週六凌晨 2:00 增量備份，皆透過 `kolla-ansible mariadb-backup` 執行。備份資料存放於第一台 controller 節點的 mariadb_backup Docker volume，異地備份尚未自動化。
+在 deploy host 上建立 systemd timer：每週日凌晨 2:00 完整備份、週一至週六凌晨 2:00 增量備份，皆透過 `kolla-ansible mariadb-backup` 執行。備份資料存放於 `openstack04`（`kolla/globals.yml` 的 `mariadb_backup_host`）的 mariadb_backup Docker volume。每次完整備份成功後，`mariadb-backup-prune` 會保留最新 4 份完整備份及其增量備份，並刪除更舊的備份。更換備份主機時，須同時修改並重新執行 `setup-mariadb-backup.yml`，以 `kolla-ansible genconfig -t mariadb` 在新主機產生備份設定，再於下次增量備份前執行一次完整備份：增量備份無法以另一台 Galera 節點的完整備份為基礎。異地備份尚未自動化。
 
 每次成功執行會在 deploy host 的 textfile node_exporter 記錄 `deploy_host_task_last_success_timestamp_seconds{task="mariadb_backup_full|mariadb_backup_incremental"}`（部署時預設為 0）。`kolla/config/prometheus/deploy-host-alerts.rules` 中的 `DeployHostTaskStale` 會在最後一次完整備份超過 8 天、增量備份超過 50 小時，或部署後從未成功時發出警告。首次部署後請手動執行一次 `sudo systemctl start mariadb-backup-full.service mariadb-backup-incremental.service`（增量備份排在完整備份之後），確認整條路徑可用並清除「從未成功」告警。
 

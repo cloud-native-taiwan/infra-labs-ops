@@ -276,7 +276,7 @@ cd ansible
 ansible-playbook playbooks/setup-mariadb-backup.yml
 ```
 
-Creates systemd timers on the deploy host: weekly full backup (Sunday 02:00) and daily incremental backup (Monday–Saturday 02:00), each invoking `kolla-ansible mariadb-backup`. Backup data lives in the mariadb_backup Docker volume on the first controller node. Offsite transfer is not yet automated.
+Creates systemd timers on the deploy host: weekly full backup (Sunday 02:00) and daily incremental backup (Monday–Saturday 02:00), each invoking `kolla-ansible mariadb-backup`. Backup data lives in the mariadb_backup Docker volume on `openstack04` (`mariadb_backup_host` in `kolla/globals.yml`). After each full backup, `mariadb-backup-prune` keeps the newest 4 completed full backups with their incrementals and deletes older ones. To change the backup host, also update `setup-mariadb-backup.yml` and rerun it, run `kolla-ansible genconfig -t mariadb` to create the backup config on the new host, then run a full backup before the next incremental: an incremental cannot build on a full from another Galera node. Offsite transfer is not yet automated.
 
 Each successful run records `deploy_host_task_last_success_timestamp_seconds{task="mariadb_backup_full|mariadb_backup_incremental"}` on the deploy host's textfile node_exporter (seeded with 0 at deploy). `DeployHostTaskStale` in `kolla/config/prometheus/deploy-host-alerts.rules` warns when the last full backup is over 8 days old, the last incremental over 50 hours old, or neither has succeeded since deploy. After the first deploy, run `sudo systemctl start mariadb-backup-full.service mariadb-backup-incremental.service` once (the incremental is ordered after the full) to confirm the path end to end and clear the never-succeeded alert.
 

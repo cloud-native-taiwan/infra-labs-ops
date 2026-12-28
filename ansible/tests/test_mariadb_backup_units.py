@@ -46,13 +46,23 @@ class MariadbBackupUnitTests(unittest.TestCase):
         for unit in SERVICES:
             directives = _render(unit)
             self.assertEqual(directives.get("User"), ["deployer"], unit)
-            (exec_start,) = directives["ExecStart"]
+            exec_start = directives["ExecStart"][0]
             self.assertTrue(
                 exec_start.startswith("/home/deployer/venv/bin/kolla-ansible "), unit
             )
             self.assertIn(
                 "--vault-password-file /etc/kolla/ansible_vault_pass", exec_start, unit
             )
+
+    def test_full_backup_prunes_on_the_kolla_backup_host(self):
+        backup_host = load_yaml(ANSIBLE_DIR.parent / "kolla/globals.yml")["mariadb_backup_host"]
+        play = _play("setup-mariadb-backup.yml", backup_host)
+        (install,) = [t["ansible.builtin.copy"] for t in play["tasks"]]
+        self.assertTrue((PLAYBOOKS / "files" / install["src"]).is_file())
+        # oneshot: the second command runs only if the backup succeeded.
+        _, prune = _render("mariadb-backup-full.service")["ExecStart"]
+        self.assertIn(f"debian@{backup_host} sudo {install['dest']} ", prune)
+        self.assertEqual(len(_render("mariadb-backup-incremental.service")["ExecStart"]), 1)
 
     def test_records_success_as_root_only_after_exec_start(self):
         recorder = load_yaml(ANSIBLE_DIR / "roles/deploy_host_textfile/vars/main.yml")[

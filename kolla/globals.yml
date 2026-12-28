@@ -358,6 +358,10 @@ enable_grafana: "yes"
 #enable_manila_backend_glusterfs_nfs: "no"
 #enable_manila_backend_flashblade: "no"
 enable_mariabackup: "yes"
+# Default is the first controller; openstack04 has the most free disk space.
+# After a change, run `kolla-ansible genconfig -t mariadb`, then a full backup:
+# an incremental cannot build on a full from another Galera node.
+mariadb_backup_host: "openstack04"
 #enable_masakari: "no"
 #enable_mistral: "no"
 #enable_multipathd: "no"
