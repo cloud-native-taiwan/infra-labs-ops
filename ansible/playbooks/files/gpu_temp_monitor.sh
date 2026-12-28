@@ -3,6 +3,7 @@
 # Configuration
 CHECK_INTERVAL=60
 IDENTIFIER="gpu-temp-monitor"
+GIM_MODULE="${GIM_MODULE:-/sys/module/gim}"
 
 # Logging function with severity levels
 log() {
@@ -11,20 +12,39 @@ log() {
     logger -t "$IDENTIFIER" --priority "user.${level,,}" "$message"
 }
 
+# T10 temperature from iDRAC
+get_t10_temp() {
+    local out
+    out=$(timeout 30 racadm getsensorinfo) || return 1
+    awk '/PrimaryGPUTemp/ {sub("C", "", $2); print $2}' <<< "$out" | grep -E '^[0-9]+$' | sort -nr | head -n1
+}
+
+# Hottest V710 sensor from AMD's GIM driver; iDRAC does not report this card.
+# It throttles at 100C, the T10 at 89C, so 10 is subtracted to share one scale.
+get_v710_temp() {
+    local out temp
+    out=$(timeout 30 amd-smi metric --temperature --csv) || return 1
+    temp=$(awk -F, 'NR > 1 {for (i = 2; i <= NF; i++) print $i}' <<< "$out" | grep -E '^[0-9]+$' | sort -nr | head -n1)
+    [ -n "$temp" ] && echo $((temp - 10))
+}
+
 # Get maximum GPU temperature
 get_max_temp() {
-    local temps=$(racadm getsensorinfo | grep PrimaryGPUTemp)
-    if [ -z "$temps" ]; then
-        log error "Failed to get temperature readings from racadm"
-        return 1
+    local t10 v710=0 max
+    t10=$(get_t10_temp)
+    if [ -d "$GIM_MODULE" ]; then
+        v710=$(get_v710_temp)
     fi
 
-    log debug "Raw temperature readings:"
-    while IFS= read -r line; do
-        log debug "$line"
-    done <<< "$temps"
+    max=$(printf '%s\n' "$t10" "$v710" | sort -nr | head -n1)
+    if [ -z "$t10" ] || [ -z "$v710" ]; then
+        log error "GPU temperature missing (T10: '${t10}', V710: '${v710}')"
+        # With one card unknown, never lower the fans: keep them, or go straight to high.
+        [ "${max:-0}" -ge 80 ] || return 1
+        [ "$max" -ge 84 ] || max=84
+    fi
 
-    echo "$temps" | awk '{print $2}' | tr -d 'C' | sort -nr | head -n1
+    echo "$max"
 }
 
 # Set minimum fan speed
