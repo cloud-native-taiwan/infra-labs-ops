@@ -51,6 +51,7 @@ Field notes for things that have actually happened, useful when they happen agai
 - [`ovn-floating-ip-runbook.md`](ovn-floating-ip-runbook.md) -- Detect and recover from OVN floating IP drift.
 - [`runbooks/control-plane-alerts.md`](runbooks/control-plane-alerts.md) -- Deploy, soak, and promote-to-paging the control-plane service alerts (Galera/RabbitMQ/OVN/container liveness), plus the health-gate mapping.
 - [`runbooks/cluster-power.md`](runbooks/cluster-power.md) -- Gracefully power off the whole cluster (e.g. for a switch replacement) and cold-start it, with `cluster-shutdown.yml` / `cluster-startup.yml`.
+- [`runbooks/boot-drive-swap.md`](runbooks/boot-drive-swap.md) -- How openstack04 moved from its RAID1 boot hard drives to a single SAS SSD (done 2026-12-28), and how to repeat it.
 - [`runbooks/v710-mxgpu.md`](runbooks/v710-mxgpu.md) -- Share the Radeon PRO V710 in openstack04 through AMD MxGPU: setup, changing the number of VFs, Nova, and rollback.
 - [`runbooks/cinder-cluster-name.md`](runbooks/cinder-cluster-name.md) -- Join the two cinder-volume hosts into an active-active cluster (`cinder_cluster_name`): pre-flight, rollout, verification, and rollback.
 - [`openstack04-numa-oom.md`](openstack04-numa-oom.md) -- Investigation log for the openstack04 NUMA OOM incident.

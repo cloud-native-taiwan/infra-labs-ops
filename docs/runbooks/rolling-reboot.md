@@ -227,6 +227,12 @@ filter, so it does not see Kolla containers (restart policy `no`); rely on
 the rerun of `reboot.yml` for the Kolla container check. Run it any time — after a manually recovered reboot, or against
 hosts whose in-playbook verification was skipped on a resumed campaign.
 
+### Hung neutron_server or missing metadata proxies
+
+Neither playbook detects these. After a controller or compute reboot, run
+checks 1 and 2 in
+[Checks after startup](cluster-power.md#checks-after-startup).
+
 ### openstack01 bond0
 
 `openstack01` carries the `bond0_boot_failure` hazard. If it does not return

@@ -8,11 +8,11 @@
 
 | Host | IP | Role summary | Notes |
 |---|---|---|---|
-| `openstack01` | 192.168.0.21 | OpenStack controller + compute + Ceph (bootstrap + OSD + mgr) | 472 GiB RAM, AMD, Mellanox 25 GbE. Known [bond-at-boot bug](troubleshooting.en.md#bond-does-not-come-up-at-boot-known-issue-openstack01) |
+| `openstack01` | 192.168.0.21 | OpenStack controller + compute + Ceph (bootstrap + OSD + mgr) | 503 GiB RAM, AMD, Mellanox 25 GbE. Known [bond-at-boot bug](troubleshooting.en.md#bond-does-not-come-up-at-boot-known-issue-openstack01) |
 | `openstack02` | 192.168.0.22 | OpenStack controller + compute + Ceph (OSD + mgr) | 503 GiB RAM, AMD |
-| `openstack04` | 192.168.0.24 | OpenStack controller + compute + Ceph (OSD) + PCI passthrough + GPU monitor | 251 GiB RAM, AMD. Memory-pressure canary |
-| `openstack05` | 192.168.0.25 | OpenStack compute + Ceph (OSD) + PCI passthrough + Intel Battlemage GPU | 251 GiB RAM, AMD, kernel 6.19.6 (others on 6.12.74). Carries the `openstack05_battlemage` role |
-| `openstack06` | 192.168.0.26 | Ceph (OSD) only -- no OpenStack control plane | 62 GiB RAM, AMD. **The safest canary**; start your first apply here |
+| `openstack04` | 192.168.0.24 | OpenStack controller + compute + Ceph (OSD) + PCI passthrough + GPU monitor | 251 GiB RAM, AMD. Memory-pressure canary. Boots from a single SAS SSD with no mirror since 2026-12-28 |
+| `openstack05` | 192.168.0.25 | OpenStack compute + Ceph (OSD) + PCI passthrough + Intel Battlemage GPU | 251 GiB RAM, AMD, kernel 7.3.9 (others on 6.12.122). Carries the `openstack05_battlemage` role |
+| `openstack06` | 192.168.0.26 | Ceph (OSD) only -- no OpenStack control plane | 30 GiB RAM, Intel Xeon. **The safest canary**; start your first apply here |
 | `deploy01` | 192.168.0.1 | Deploy host: runs the Kolla-Ansible CLI, tool containers, and certbot renewal | Not a fleet member, but every `deploy-*.yml` playbook targets it |
 
 ## Ansible group matrix
@@ -59,7 +59,7 @@
   |openstack |   |openstack |   |openstack |   <- Controllers / Kolla control + network
   |   01     |   |   02     |   |   04     |      + monitoring (01/02) + compute
   |  AMD     |   |  AMD     |   |  AMD     |      + Ceph OSD + mgr (01/02)
-  | 472 GiB  |   | 503 GiB  |   | 251 GiB  |      04 has PCI passthrough + GPU monitor
+  | 503 GiB  |   | 503 GiB  |   | 251 GiB  |      04 has PCI passthrough + GPU monitor
   +----+-----+   +----+-----+   +----+-----+
        |              |              |
        |         +----+-------+      |
@@ -67,8 +67,8 @@
        |   +----------+  +----------+|
        |   |openstack |  |openstack ||   <- Compute-only (+ Ceph OSD)
        |   |   05     |  |   06     ||      05: Battlemage GPU + PCI passthrough
-       |   |  AMD     |  |  AMD     ||      06: Ceph-only (non-openstack)
-       |   | 251 GiB  |  |  62 GiB  ||
+       |   |  AMD     |  |  Intel   ||      06: Ceph-only (non-openstack)
+       |   | 251 GiB  |  |  30 GiB  ||
        |   +----------+  +----------+|
        |                              |
        +--------------+---------------+
@@ -99,10 +99,10 @@ Each OpenStack node has one bond plus several VLAN sub-interfaces (referenced in
 
 | Component | Version / configuration |
 |---|---|
-| OpenStack | 2025.2, Debian source install |
+| OpenStack | 2026.2, Debian source install |
 | Neutron backend | OVN with distributed FIP |
 | Ceph | Umbrella 21.2.0, cephadm-deployed (cephadm from the upstream umbrella/trixie apt suite) |
-| Kernel | 6.12.74 (openstack01/02/04/06), 6.19.6 (openstack05, for Battlemage) |
+| Kernel | 6.12.122 (openstack01/02/04/06), 7.3.9 from Debian testing (openstack05, for Battlemage) |
 | NIC | Mellanox ConnectX 25 GbE, mlnx-en DKMS driver |
 | Docker registry | registry.cloudnative.tw |
 | TLS | External only (`*.cloudnative.tw` renewed by certbot + Cloudflare DNS-01) |

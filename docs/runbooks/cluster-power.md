@@ -127,6 +127,34 @@ If `openstack01`'s `bond0` does not come up, run
 `systemctl restart networking` on it. The host is still reachable over
 `eno1`. The startup bond0 check names the hazard if you miss it.
 
+### Several reboots in one window
+
+VMs do not start by themselves until you run `cluster-startup.yml`, however
+often a host reboots: `nova_compute` stays disabled, and it is what restarts
+them. So do all hardware work first, and run startup once at the end.
+
+- Do not start `nova_compute` by hand or run `kolla-ansible deploy` or
+  `reconfigure` during the window. Either can start the VMs early. For the
+  same reason, stopping `cert-renewal.timer` on deploy01 is required here, not
+  optional: a renewal runs `reconfigure`, and the hosts are up between reboots.
+- The VMs to restore are in `reports/cluster-power-state.json` on the
+  operator machine. Back it up, and list it with
+  `jq '.vms' reports/cluster-power-state.json`.
+  It holds libvirt names. For readable names, also save this on deploy01
+  before the shutdown:
+
+  ```bash
+  source /etc/kolla/admin-openrc.sh
+  openstack server list --all-projects --status ACTIVE --long \
+    -c ID -c Name -c Host -f csv > ~/active-vms-$(date +%F).csv
+  ```
+
+- For a window longer than 12 h, pass
+  `-e cluster_power_silence_duration=48h` to the shutdown playbook.
+- Startup starts every recorded VM on the host it was on. Each host needs its
+  final CPUs and RAM before then: VMs are bound to a NUMA node, so a
+  two-socket host with one CPU fitted cannot start half of them.
+
 ## Startup
 
 ```bash
@@ -197,6 +225,57 @@ SSH), instead of carrying on with the rest of the fleet.
 Every step is safe to rerun. When the playbook stops, fix the cause and
 rerun it from the start.
 
+### Checks after startup
+
+The playbook checks that containers are running, not that they are healthy, so
+it misses the first two problems below. Both happened in December 2026.
+
+1. **Hung `neutron_server`.** On each controller:
+
+   ```bash
+   sudo docker ps --filter health=unhealthy
+   ```
+
+   If `neutron_server` is still listed a few minutes after startup, it has
+   probably hit [Neutron bug 2169231][neutron-hang]. The container keeps its
+   start time in `/tmp/neutron_start_time<parent pid>`, and that file survives
+   a reboot. When the parent process gets the same PID again and old
+   `ovn_hash_ring` rows are left in the database, the workers loop on
+   `DBDuplicateEntry` and never finish starting. HAProxy marks the backend
+   DOWN, and the other controllers carry the load. Clear it on one controller
+   at a time, and wait for `healthy` (about a minute) before the next:
+
+   ```bash
+   sudo docker exec -u root neutron_server sh -c 'rm -f /tmp/neutron_start_time*'
+   sudo systemctl restart kolla-neutron_server-container
+   ```
+
+   This only clears the stuck state. The fix is in Neutron's `stable/2026.2`
+   branch, but not in the images built on 2026-10-25 that the cluster runs.
+   Rebuild and redeploy the Neutron images before the next full shutdown, then
+   remove this step.
+
+2. **Missing OVN metadata proxies.** Without one, new VMs on that network get
+   no cloud-init metadata on that host. The 2026.2 agent starts no proxy for a
+   network whose metadata port has an empty MTU. On a controller, this must
+   print nothing:
+
+   ```bash
+   sudo docker exec ovn_nb_db ovn-nbctl --no-leader-only --bare --columns=name \
+     find Logical_Switch_Port type=localport \
+     'external_ids:"neutron:device_owner"="network:distributed"' \
+     'external_ids:"neutron:mtu"=""'
+   ```
+
+   For each port it prints, set `external_ids:"neutron:mtu"` to the network's
+   MTU with `ovn-nbctl set Logical_Switch_Port`. Then restart
+   `kolla-neutron_ovn_metadata_agent-container` on the hosts that lack the
+   proxy; the agent does not react to the MTU change alone. List a host's
+   proxies with `sudo docker ps --filter name=ovnmeta`.
+
+3. **Deploy-host timers.** Start any timer you stopped before the window, for
+   example `sudo systemctl start cert-renewal.timer` on deploy01.
+
 ### Unplanned outage (no state file)
 
 Startup refuses to run without `reports/cluster-power-state.json`. After a
@@ -220,4 +299,5 @@ answer `SKIP` at the MariaDB prompt if it is already Synced.
 
 [ibm]: https://www.ibm.com/docs/en/storage-ceph/8.0.0?topic=cluster-powering-down-rebooting-that-uses-ceph-orchestrator
 [croit]: https://www.croit.io/blog/how-not-to-shut-down-a-ceph-cluster
+[neutron-hang]: https://bugs.launchpad.net/neutron/+bug/2169231
 [kolla-recovery]: https://docs.openstack.org/kolla-ansible/latest/user/operating-kolla.html

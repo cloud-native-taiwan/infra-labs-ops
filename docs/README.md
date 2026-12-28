@@ -51,6 +51,7 @@
 - [`ovn-floating-ip-runbook.md`](ovn-floating-ip-runbook.md) — OVN floating IP 偏移時的偵測與修復流程。
 - [`runbooks/control-plane-alerts.md`](runbooks/control-plane-alerts.md) — 控制平面服務告警（Galera/RabbitMQ/OVN/容器存活）的部署、warn-first soak 與晉升 paging 流程，及與 health-gate 的對照表。
 - [`runbooks/cluster-power.md`](runbooks/cluster-power.md) — 以 `cluster-shutdown.yml` / `cluster-startup.yml` 優雅關閉整個叢集（例如更換交換器）並冷啟動（僅英文）。
+- [`runbooks/boot-drive-swap.md`](runbooks/boot-drive-swap.md) — openstack04 開機碟從 RAID1 硬碟換成單顆 SAS SSD 的步驟（已於 2026-12-28 完成，僅英文）。
 - [`runbooks/v710-mxgpu.md`](runbooks/v710-mxgpu.md) — 在 openstack04 以 AMD MxGPU 共享 Radeon PRO V710：設定、更改 VF 數量、Nova 與回滾（僅英文）。
 - [`runbooks/cinder-cluster-name.md`](runbooks/cinder-cluster-name.md) — 將兩台 cinder-volume 主機加入 active-active cluster（`cinder_cluster_name`）的事前檢查、分批上線、驗證與回滾（僅英文）。
 - [`openstack04-numa-oom.md`](openstack04-numa-oom.md) — openstack04 NUMA OOM 事件調查紀錄。

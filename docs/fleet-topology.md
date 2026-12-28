@@ -8,11 +8,11 @@
 
 | 主機 | IP | 角色摘要 | 備註 |
 |---|---|---|---|
-| `openstack01` | 192.168.0.21 | OpenStack controller + compute + Ceph (bootstrap + OSD + mgr) | 472 GiB RAM、AMD、Mellanox 25 GbE。已知 [bond 開機未起來](troubleshooting.md#bond-開機未起來已知問題openstack01) |
+| `openstack01` | 192.168.0.21 | OpenStack controller + compute + Ceph (bootstrap + OSD + mgr) | 503 GiB RAM、AMD、Mellanox 25 GbE。已知 [bond 開機未起來](troubleshooting.md#bond-開機未起來已知問題openstack01) |
 | `openstack02` | 192.168.0.22 | OpenStack controller + compute + Ceph (OSD + mgr) | 503 GiB RAM、AMD |
-| `openstack04` | 192.168.0.24 | OpenStack controller + compute + Ceph (OSD) + PCI passthrough + GPU monitor | 251 GiB RAM、AMD。記憶體壓力較高的 canary |
-| `openstack05` | 192.168.0.25 | OpenStack compute + Ceph (OSD) + PCI passthrough + Intel Battlemage GPU | 251 GiB RAM、AMD、kernel 6.19.6（其餘為 6.12.74）。專屬 `openstack05_battlemage` role |
-| `openstack06` | 192.168.0.26 | Ceph (OSD) only — 不跑任何 OpenStack 控制面 | 62 GiB RAM、AMD。**最安全的 canary**，建議第一次 apply 從這台開始 |
+| `openstack04` | 192.168.0.24 | OpenStack controller + compute + Ceph (OSD) + PCI passthrough + GPU monitor | 251 GiB RAM、AMD。記憶體壓力較高的 canary。自 2026-12-28 起由單顆 SAS SSD 開機，無鏡像 |
+| `openstack05` | 192.168.0.25 | OpenStack compute + Ceph (OSD) + PCI passthrough + Intel Battlemage GPU | 251 GiB RAM、AMD、kernel 7.3.9（其餘為 6.12.122）。專屬 `openstack05_battlemage` role |
+| `openstack06` | 192.168.0.26 | Ceph (OSD) only — 不跑任何 OpenStack 控制面 | 30 GiB RAM、Intel Xeon。**最安全的 canary**，建議第一次 apply 從這台開始 |
 | `deploy01` | 192.168.0.1 | Deploy host：跑 Kolla-Ansible CLI、tools container、certbot 續期 | 不是 fleet member，但所有 `deploy-*.yml` playbook 都打這台 |
 
 ## Ansible group 矩陣
@@ -59,7 +59,7 @@
   │openstack │   │openstack │   │openstack │   ← Controllers / Kolla control + network
   │   01     │   │   02     │   │   04     │     + monitoring (01/02) + compute
   │  AMD     │   │  AMD     │   │  AMD     │     + Ceph OSD + mgr (01/02)
-  │ 472 GiB  │   │ 503 GiB  │   │ 251 GiB  │     04 has PCI passthrough + GPU monitor
+  │ 503 GiB  │   │ 503 GiB  │   │ 251 GiB  │     04 has PCI passthrough + GPU monitor
   └────┬─────┘   └────┬─────┘   └────┬─────┘
        │              │              │
        │              │              │
@@ -68,8 +68,8 @@
        │   ┌──────────┐  ┌──────────┐│
        │   │openstack │  │openstack ││  ← Compute-only (+ Ceph OSD)
        │   │   05     │  │   06     ││     05: Battlemage GPU + PCI passthrough
-       │   │  AMD     │  │  AMD     ││     06: Ceph-only (non-openstack)
-       │   │ 251 GiB  │  │  62 GiB  ││
+       │   │  AMD     │  │  Intel   ││     06: Ceph-only (non-openstack)
+       │   │ 251 GiB  │  │  30 GiB  ││
        │   └──────────┘  └──────────┘│
        │                              │
        └──────────────┬───────────────┘
@@ -100,10 +100,10 @@
 
 | 元件 | 版本／設定 |
 |---|---|
-| OpenStack | 2025.2，Debian source install |
+| OpenStack | 2026.2，Debian source install |
 | Neutron 後端 | OVN，distributed FIP |
 | Ceph | Umbrella 21.2.0，cephadm 部署（cephadm 來自 upstream umbrella/trixie apt suite） |
-| Kernel | 6.12.74（openstack01/02/04/06），6.19.6（openstack05，配合 Battlemage） |
+| Kernel | 6.12.122（openstack01/02/04/06），來自 Debian testing 的 7.3.9（openstack05，配合 Battlemage） |
 | NIC | Mellanox ConnectX 25 GbE，mlnx-en DKMS driver |
 | Docker registry | registry.cloudnative.tw |
 | TLS | 僅 external（`*.cloudnative.tw` 由 certbot + Cloudflare DNS-01 續期） |
