@@ -217,7 +217,6 @@ class OrderingTests(unittest.TestCase):
             "Verify every enabled Kolla container is running",
             "Release nova_compute",
             "Assert the recorded VMs are running",
-            "Wait for amphorae to boot before releasing the remaining units",
             "Enable and start units held until the VMs are back",
             "Assert every held unit is running again",
             "Archive the state file so the next shutdown starts fresh",

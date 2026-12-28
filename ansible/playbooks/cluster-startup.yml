@@ -16,7 +16,6 @@
     cluster_power_boot_timeout_seconds: 1800
     cluster_power_ceph_wait_retries: 120
     cluster_power_vm_timeout_seconds: 2400
-    cluster_power_amphora_boot_grace_seconds: 300
     cluster_power_mariadb_recover: "{{ cluster_power_mariadb_go.user_input | lower != 'skip' }}"
     # The files under tasks/ shared with reboot.yml read this name.
     reboot_command_timeout_seconds: "{{ cluster_power_command_timeout_seconds }}"
@@ -431,18 +430,6 @@
           {{ cluster_power_vms_missing }}. Check nova_compute logs
           (resume_guests_state_on_host_boot) and `openstack server show`.
       when: inventory_hostname in groups['compute']
-
-    # A running QEMU process is not a booted amphora: give amphora-agent time
-    # to come up and heartbeat before the Octavia health manager judges them,
-    # so it does not fail over on heartbeats missed during the outage.
-    # Unconditional: a manual state file records no VMs, amphorae or not.
-    # shortcut: fixed sleep, not a heartbeat
-    # signal (none exists while the health manager is held); revisit if
-    # Octavia's failover_threshold proves to cover a restart after an outage.
-    - name: Wait for amphorae to boot before releasing the remaining units
-      ansible.builtin.pause:
-        seconds: "{{ cluster_power_amphora_boot_grace_seconds | int }}"
-      run_once: true
 
     - name: Enable and start units held until the VMs are back
       ansible.builtin.systemd:

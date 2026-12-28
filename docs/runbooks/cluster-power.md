@@ -183,9 +183,9 @@ ansible-playbook playbooks/cluster-startup.yml \
      running (the same check as the rolling reboot).
    - Starts `nova_compute` and polls up to 40 min until every VM recorded at
      shutdown is running again.
-   - Waits a 5 min grace period (`cluster_power_amphora_boot_grace_seconds`,
-     on every run) for amphorae to boot and heartbeat, then enables and
-     starts `octavia_health_manager`.
+   - Enables and starts `octavia_health_manager`. There is no wait for
+     amphorae to boot, because only the OVN provider is enabled; add one if
+     the amphora provider is ever turned on.
    - Finally, checks that every held unit is active.
 8. **Finish.** Expires the silence. If the expiry fails it warns, and every alert stays muted until
    the silence lapses, so expire it by hand. Then it renames the state file
