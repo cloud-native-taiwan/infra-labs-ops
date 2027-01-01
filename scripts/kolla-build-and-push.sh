@@ -1,10 +1,15 @@
 #!/bin/bash
 #
 # Build Kolla images, push the per-arch tag, then create and push
-# multi-arch manifests. The image list is derived from what kolla-build
-# actually produced locally, so no hand-maintained list is required.
+# multi-arch manifests. Manifests are created for the images
+# in kolla-build's summary of this run.
 #
 # Run on the kolla build host. Adjust REGISTRY/TAG below as needed.
+# Extra arguments go to kolla-build, and the :${TAG} manifests are refreshed:
+#   kolla-build-and-push.sh                        # all images
+#   kolla-build-and-push.sh --profile infra_labs   # only what this cloud runs
+#   kolla-build-and-push.sh '^skyline-apiserver$'  # one image and its parents
+# Do not pass --skip-existing: images it skips keep their old :${TAG} manifest.
 
 set -euo pipefail
 
@@ -38,32 +43,33 @@ fi
 # kolla-build.conf uses repo-relative paths for the apt/template overrides.
 cd "$REPO_ROOT"
 
-echo "==> Building and pushing ${REGISTRY}/${NAMESPACE}/*:${ARCH_TAG}"
-kolla-build --config-file "$BUILD_CONF" -b "$BASE" --registry "$REGISTRY" --push --tag "$ARCH_TAG"
+command -v jq >/dev/null || { echo "ERROR: jq is required" >&2; exit 1; }
+SUMMARY="$(mktemp)"
+trap 'rm -f "$SUMMARY"' EXIT
 
-echo "==> Discovering images that were built"
-mapfile -t IMAGES < <(
-  docker images --format '{{.Repository}}' \
-    --filter "reference=${REGISTRY}/${NAMESPACE}/*:${ARCH_TAG}" \
-  | sed "s|^${REGISTRY}/${NAMESPACE}/||" \
-  | sort -u
-)
+echo "==> Building and pushing ${REGISTRY}/${NAMESPACE}/*:${ARCH_TAG}"
+# "$@" comes first so that it cannot override the image names published below.
+kolla-build "$@" --config-file "$BUILD_CONF" -b "$BASE" --registry "$REGISTRY" --namespace "$NAMESPACE" \
+  --push --tag "$ARCH_TAG" --summary-json-file "$SUMMARY"
+
+# Not `docker images`: an aborted run leaves images behind that must not be published.
+mapfile -t IMAGES < <(jq -r '.built[].name' "$SUMMARY")
 
 if [[ ${#IMAGES[@]} -eq 0 ]]; then
-  echo "ERROR: no images found matching ${REGISTRY}/${NAMESPACE}/*:${ARCH_TAG}" >&2
+  echo "ERROR: kolla-build reported no built images" >&2
   exit 1
 fi
 
-echo "==> Checking Ceph client libs (librbd1 >= ${CEPH_MIN})"
+echo "==> Checking Ceph client libs (librados2 >= ${CEPH_MIN})"
 for img in "${CEPH_IMAGES[@]}"; do
   [[ " ${IMAGES[*]} " == *" ${img} "* ]] || continue
   ver="$(docker run --rm --entrypoint dpkg-query "${REGISTRY}/${NAMESPACE}/${img}:${ARCH_TAG}" \
-    -W -f '${Version}' librbd1 || true)"
+    -W -f '${Version}' librados2 || true)"
   if [[ -z "$ver" ]] || ! dpkg --compare-versions "$ver" ge "$CEPH_MIN"; then
-    echo "ERROR: ${img} has librbd1 '${ver:-missing}', need >= ${CEPH_MIN}; not publishing :${TAG}" >&2
+    echo "ERROR: ${img} has librados2 '${ver:-missing}', need >= ${CEPH_MIN}; not publishing :${TAG}" >&2
     exit 1
   fi
-  echo "    ${img}: librbd1 ${ver}"
+  echo "    ${img}: librados2 ${ver}"
 done
 
 echo "==> Found ${#IMAGES[@]} image(s); building multi-arch manifests for tag :${TAG}"
